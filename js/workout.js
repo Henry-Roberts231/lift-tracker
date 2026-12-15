@@ -1,7 +1,8 @@
 // The workout screen: exercise cards, set rows, and the big-number set editor.
 import { html, useState, useEffect, useLive, Sheet, Keypad, Menu, Reveal, Swipe, toast, fmtW, fmtDate, setText } from './ui.js';
 import { db, save, remove, uid, alive } from './db.js';
-import { rowsFor, prefill, targetText, lastTime, localDate } from './model.js';
+import { rowsFor, prefill, targetText, localDate } from './model.js';
+import { sessionsBefore, cueFor } from './progress.js';
 import { MUSCLES, MUSCLE_LABEL } from './muscles.js';
 import { useLibrary, fromLibrary, matches } from './library.js';
 
@@ -40,11 +41,14 @@ export function WorkoutView({ w, ensure, exMap, exercises, gyms }) {
   const logged = useLive(() => w.id
     ? db.sets.where('workoutId').equals(w.id).toArray().then(r => r.filter(alive)) : Promise.resolve([]), [w.id], []);
   const exKey = w.items.map(i => i.exerciseId).join(',');
-  const lasts = useLive(async () => {
+  const hist = useLive(async () => {
     const out = {};
-    for (const id of new Set(w.items.map(i => i.exerciseId))) out[id] = await lastTime(id, w.date || localDate());
+    for (const id of new Set(w.items.map(i => i.exerciseId))) out[id] = await sessionsBefore(id, w.date || localDate(), w.id);
     return out;
-  }, [exKey, w.date], {});
+  }, [exKey, w.date, w.id], {});
+  const lasts = Object.fromEntries(Object.entries(hist).map(([id, ss]) => [id, ss[0] || []]));
+  // Cues are for what's next: not shown on a finished workout.
+  const cues = w.status === 'done' ? {} : Object.fromEntries(w.items.map(it => [it.id, cueFor(it, exMap[it.exerciseId], hist[it.exerciseId] || [])]));
   const [picked, setPicked] = useState(null);
   const [sheet, setSheet] = useState(null);
 
@@ -81,7 +85,7 @@ export function WorkoutView({ w, ensure, exMap, exercises, gyms }) {
       return;
     }
     const ex = exMap[item.exerciseId];
-    const pre = prefill(row, item, logged, lasts[item.exerciseId] || []);
+    const pre = prefill(row, item, logged, lasts[item.exerciseId] || [], cues[item.id]);
     // Nothing sensible to pre-fill → open the editor instead of logging blanks.
     const missing = ex.kind === 'time' ? pre.sec == null
       : pre.reps == null || (ex.kind === 'weight' && pre.weight == null);
@@ -156,16 +160,18 @@ export function WorkoutView({ w, ensure, exMap, exercises, gyms }) {
       const last = lasts[item.exerciseId] || [];
       const itemRows = rows.filter(r => r.itemId === item.id);
       const sub = [targetText(item), ex.sided && 'L then R', lastSummary(last, ex)].filter(Boolean).join(' · ');
+      const cue = cues[item.id];
       return html`<section class="card" key=${item.id}>
         <div class="card-head">
           <button class="name" style="flex:1" onClick=${() => setSheet({ type: 'swap', item })}>${ex.name}<small class="num">${sub}</small></button>
           <button class="more" aria-label="Exercise options" onClick=${() => setSheet({ type: 'item', item })}>•••</button>
         </div>
+        ${cue && html`<p class=${'cue ' + cue.type}><b>${cue.title}</b><span>${cue.why}</span></p>`}
         ${itemRows.map(row => {
           const s = logged.find(sameRow(row));
           const key = rowKey(row);
           return html`<${SetRow} key=${key} row=${row} item=${item} ex=${ex} set=${s} open=${key === activeKey}
-            pre=${prefill(row, item, logged, last)} lastSet=${last.find(x => x.n === row.n && (x.side || null) === (row.side || null))}
+            pre=${prefill(row, item, logged, last, cue)} lastSet=${last.find(x => x.n === row.n && (x.side || null) === (row.side || null))}
             onToggle=${() => setPicked(key === activeKey ? 'none' : key)} onQuick=${() => quick(row, item)}
             onLog=${v => logSet(row, item, v)} onRemove=${() => removeRow(item, row.n)} />`;
         })}

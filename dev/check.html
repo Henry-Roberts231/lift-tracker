@@ -124,6 +124,39 @@ try {
   const L = n => lib.find(e => e.name === n);
   eq([lib.length > 700, L('Side Lateral Raise').primary, L('Face Pull').primary, L('Barbell Bench Press - Medium Grip').secondary.includes('frontDelts')],
     [true, ['sideDelts'], ['rearDelts'], true], 'library: delts split into side / rear / front');
+  // ── progression ──
+  const { cueFor } = await import('../js/progress.js');
+  const R = (min, max) => ({ min, max });
+  const it3 = { id: 'i', targets: [R(8, 12), R(8, 12), R(8, 12)] };
+  const dbx = { kind: 'weight', step: 5 };
+  const sess = (w, reps, wid = Math.random()) => reps.map((r, i) => ({ workoutId: wid, date: '2026-12-01', n: i + 1, side: null, weight: Array.isArray(w) ? w[i] : w, reps: r }));
+  let c = cueFor(it3, dbx, [sess(70, [12, 12, 12])]);
+  eq([c.type, c.title, c.why], ['up', 'Go to 75 lb', 'All 3 sets reached 12 last time.'], 'all sets at top → add 5 lb');
+  eq(m.prefill({ n: 1, target: R(8, 12) }, it3, [], sess(70, [12, 12, 12]), c), { weight: 75, reps: 8, sec: null, rir: null }, 'after a jump, pre-fill 75 lb × 8');
+  c = cueFor(it3, dbx, [sess(70, [12, 11, 10])]);
+  eq([c.type, c.title], ['reps', 'Add reps'], 'one set short → add reps');
+  eq(m.prefill({ n: 2, target: R(8, 12) }, it3, [], sess(70, [12, 11, 10]), c).weight, 70, 'add reps keeps the weight');
+  c = cueFor(it3, dbx, [sess(75, [7, 6, 6]), sess(70, [12, 12, 12])]);
+  eq([c.type, c.title], ['drop', 'Back to 70 lb'], 'jumped and fell below the range → back one step');
+  c = cueFor(it3, dbx, [sess(70, [10, 9, 8]), sess(70, [10, 9, 8]), sess(70, [10, 10, 8])]);
+  eq([c.type, c.title], ['drop', 'Drop to 65 lb'], 'no rep gains at the same weight in 2 sessions → drop ~10%');
+  c = cueFor(it3, dbx, [sess(70, [11, 9, 8]), sess(70, [10, 9, 8]), sess(70, [10, 9, 8])]);
+  eq(c.type, 'reps', 'one more rep over 2 sessions is progress, not a stall');
+  c = cueFor(it3, dbx, [sess(225, [8, 8, 8]), sess(225, [8, 8, 8]), sess(225, [8, 8, 8])]);
+  eq(c.title, 'Drop to 205 lb', '10% of 225 rounds to a 5 lb step');
+  c = cueFor(it3, dbx, [sess(70, [12, 12])]);
+  eq(c.type, 'up', 'busy day with 2 sets, both at top → still go up');
+  const benchItem = { id: 'b', targets: [R(8, 8), R(6, 6), R(4, 6)] };
+  c = cueFor(benchItem, dbx, [sess([155, 165, 175], [8, 6, 6])]);
+  eq([c.type, c.title, c.why], ['up', 'Add 5 lb to each set', 'Every set hit the top of its range last time.'], 'set-by-set bench targets');
+  eq(m.prefill({ n: 3, target: R(4, 6) }, benchItem, [], sess([155, 165, 175], [8, 6, 6]), c).weight, 180, 'bench set 3 pre-fills 180');
+  c = cueFor({ id: 'p', targets: [{ amrap: true }] }, { kind: 'bodyweight', step: 5 }, [sess(0, [10])]);
+  eq(c, null, 'max-rep sets get no cue');
+  c = cueFor({ id: 'p', targets: [R(6, 8)] }, { kind: 'bodyweight', step: 5 }, [sess(0, [8])]);
+  eq([c.title, m.prefill({ n: 1, target: R(6, 8) }, { targets: [R(6, 8)] }, [], sess(0, [8]), c).weight], ['Go to +5 lb', 5], 'bodyweight at top → add 5 lb');
+  eq(cueFor(it3, { kind: 'time' }, [sess(0, [30])]), null, 'timed holds get no cue');
+  const sided = [1, 1, 2, 2].map((n, i) => ({ workoutId: 'x', date: '2026-12-01', n, side: i % 2 ? 'R' : 'L', weight: 30, reps: [12, 11, 12, 12][i] }));
+  eq(cueFor({ id: 's', targets: [R(8, 12), R(8, 12)] }, dbx, [sided]).type, 'reps', 'single-arm: the weaker side has to reach the top too');
 } catch (e) {
   log(false, 'threw: ' + e.stack);
 }

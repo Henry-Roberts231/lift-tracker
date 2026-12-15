@@ -159,16 +159,18 @@ export function rowsFor(item, exercise, logged) {
  * Weight: the weight just used earlier in this workout, else last time's same set, else last time's last set.
  * Reps:   last time's same set, else the bottom of the target range.
  */
-export function prefill(row, item, logged, last) {
+/** cue (optional, from progress.js): shifts last time's weight, and on a jump starts reps at the bottom. */
+export function prefill(row, item, logged, last, cue) {
   const same = s => (s.side || null) === (row.side || null);
   const earlier = logged.filter(s => s.itemId === item.id && same(s) && s.n < row.n).sort((a, b) => b.n - a.n)[0];
   const lastSame = last.filter(same);
   const lastN = lastSame.find(s => s.n === row.n);
   const lastEnd = lastSame[lastSame.length - 1];
   const t = row.target || {};
+  const fromLast = w => (cue && (w != null || cue.type === 'up') ? cue.adjust(w) || null : w);
   return {
-    weight: earlier?.weight ?? lastN?.weight ?? lastEnd?.weight ?? null,
-    reps: lastN?.reps ?? (t.min ?? null),
+    weight: earlier?.weight ?? fromLast(lastN?.weight ?? lastEnd?.weight ?? null),
+    reps: (cue?.resetReps && t.min != null ? t.min : lastN?.reps) ?? (t.min ?? null),
     sec: lastN?.sec ?? t.sec ?? null,
     rir: null,
   };

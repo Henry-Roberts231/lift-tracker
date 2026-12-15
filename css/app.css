@@ -125,9 +125,13 @@ input::placeholder,textarea::placeholder{color:var(--faint)}
 .btn.wide{width:100%}
 .note-in{margin-top:10px}
 
-/* progression cue (accent) — used from the progression step on */
-.cue{display:flex;gap:10px;margin:0 16px 12px;padding:10px 12px;border-radius:12px;background:rgba(48,209,88,.1);font-size:14px;color:var(--mute)}
-.cue b{color:var(--go);font-weight:600}
+/* progression cue — the only place the accent appears */
+.cue{display:flex;flex-direction:column;gap:1px;margin:0 16px 12px;padding:9px 12px;border-radius:12px;background:var(--raise);font-size:14px;line-height:1.3;color:var(--mute)}
+.cue b{color:var(--ink);font-weight:600;font-size:15px}
+.cue.up{background:rgba(48,209,88,.12)}
+.cue.up b{color:var(--go)}
+.cue.reps{background:none;padding:0 0 0 0;margin-top:-4px;flex-direction:row;gap:6px;flex-wrap:wrap}
+.cue.reps b{font-size:14px;color:var(--mute)}
 
 /* lists */
 .list{background:var(--card);border-radius:14px;overflow:hidden}
