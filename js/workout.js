@@ -72,7 +72,7 @@ export function WorkoutView({ w, ensure, exMap, exercises, gyms }) {
     const existing = logged.find(sameRow(row));
     await save('sets', {
       ...(existing || {}), workoutId: cur.id, itemId: item.id, exerciseId: item.exerciseId,
-      date: cur.date, n: row.n, side: row.side || null, ...vals,
+      date: cur.date, n: row.n, side: row.side || null, approx: false, ...vals,
     });
     setPicked(null);
   }
@@ -199,10 +199,11 @@ export function WorkoutView({ w, ensure, exMap, exercises, gyms }) {
 
 function rowText(s, ex) {
   const k = ex.kind;
+  const r = s.reps == null ? '—' : `${s.approx ? '~' : ''}${s.reps}`;
   if (k === 'time') return html`<b>${s.sec ?? '—'}</b> <em>sec</em>`;
-  if (k === 'reps') return html`<b>${s.reps ?? '—'}</b> <em>reps</em>`;
-  if (k === 'bodyweight') return html`${s.weight ? html`<em>+</em><b>${fmtW(s.weight)}</b>` : html`<b>BW</b>`} × <b>${s.reps ?? '—'}</b>`;
-  return html`<b>${fmtW(s.weight)}</b> <em>lb</em> × <b>${s.reps ?? '—'}</b>`;
+  if (k === 'reps') return html`<b>${r}</b> <em>reps</em>`;
+  if (k === 'bodyweight') return html`${s.weight ? html`<em>+</em><b>${fmtW(s.weight)}</b>` : html`<b>BW</b>`} × <b>${r}</b>`;
+  return html`<b>${fmtW(s.weight)}</b> <em>lb</em> × <b>${r}</b>`;
 }
 
 const RIR = [0, 1, 2, 3, 4];

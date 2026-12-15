@@ -254,3 +254,34 @@ button:active{transition-duration:.05s}
 .bw-today{display:flex;flex-direction:column;align-items:center;gap:2px;width:100%;margin-top:14px;padding:16px;background:var(--card);border-radius:16px}
 .bw-today .big{font-size:76px;padding:4px 0}
 .bw-today:active{opacity:.6}
+
+/* import */
+.imp-text{margin-top:14px;font-size:15px;line-height:1.4;min-height:200px;resize:vertical}
+.imp-file{position:relative;display:flex;align-items:center;justify-content:center;margin-top:10px;width:100%}
+.imp-file input{position:absolute;inset:0;opacity:0}
+.imp .card{padding:14px 16px}
+.imp .card.todo{box-shadow:inset 0 0 0 1px var(--key)}
+.imp-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:8px}
+.imp-head b{font-size:17px;font-weight:600}
+.imp-name .opts{margin-top:4px}
+.imp-name p{margin:-4px 0 8px}
+.opt .tag{font-size:11px;color:var(--mute)}
+.opt.on .tag{color:#555}
+.imp-raw{font:14px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--raise);border-radius:10px;padding:8px 10px;margin:0 0 6px;overflow-wrap:anywhere}
+.imp-why{margin:0 0 8px;padding-left:18px;color:var(--mute);font-size:14px}
+.imp-set{display:grid;grid-template-columns:20px 1fr 1fr 32px;align-items:center;gap:8px;margin-bottom:6px}
+.imp-set label{display:flex;align-items:center;gap:6px;color:var(--mute);font-size:13px}
+.imp-set input{padding:8px 10px;font-size:16px}
+.imp-set button{height:36px;font-size:20px}
+.imp .add-set{padding:8px 0;margin:0}
+.imp-seg{margin-top:10px}
+.imp-seg button{flex:1}
+.actions.sticky{position:sticky;bottom:calc(10px + env(safe-area-inset-bottom));z-index:2}
+.imp-sess summary{list-style:none;display:flex;width:100%;cursor:pointer}
+.imp-sess summary::-webkit-details-marker{display:none}
+.imp-sess{flex-direction:column;align-items:stretch}
+.imp-line{margin:6px 0 0;font-size:14px;display:flex;flex-direction:column}
+.imp-line b{font-weight:500}
+.imp-line span{color:var(--mute)}
+.imp-seg button{background:var(--raise)}
+.actions.sticky .btn:disabled{opacity:1;background:var(--key);color:var(--mute)}

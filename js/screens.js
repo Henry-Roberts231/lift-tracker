@@ -190,6 +190,10 @@ export function You({ prefs, go }) {
       <button class="li" onClick=${() => go({ type: 'bodyweight' })}><span class="t">Bodyweight</span>
         ${latest && html`<span class="mute num">${fmtW(latest.weight)} lb</span>`}<span class="chev"></span></button>
     </div>
+    <div class="section">Data</div>
+    <div class="list">
+      <button class="li" onClick=${() => go({ type: 'import' })}><span class="t">Import from notes<small>Paste workouts from the Notes app</small></span><span class="chev"></span></button>
+    </div>
     <div class="section">Week starts on</div>
     <div class="wkd" style="grid-template-columns:repeat(7,minmax(0,1fr))">
       ${order.map(d => html`<button class=${prefs.weekStart === d ? 'on' : ''} onClick=${() => setPrefs({ weekStart: d })}>${WD[d]}</button>`)}

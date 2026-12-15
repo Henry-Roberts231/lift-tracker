@@ -5,6 +5,7 @@ import { Today } from './today.js';
 import { Welcome, SplitScreen, DayScreen } from './split.js';
 import { History, WorkoutScreen, Exercises, ExerciseScreen, You, BodyweightScreen } from './screens.js';
 import { fillMissingMuscles } from './library.js';
+import { ImportScreen } from './import.js';
 
 fillMissingMuscles(); // exercises saved before muscles existed
 
@@ -49,6 +50,7 @@ function App() {
   else if (top?.type === 'workout') screen = html`<${WorkoutScreen} ...${common} id=${top.id} />`;
   else if (top?.type === 'exercise') screen = html`<${ExerciseScreen} ...${common} id=${top.id} />`;
   else if (top?.type === 'bodyweight') screen = html`<${BodyweightScreen} ...${common} />`;
+  else if (top?.type === 'import') screen = html`<${ImportScreen} ...${common} />`;
   else if (tab === 'today') screen = html`<${Today} ...${common} />`;
   else if (tab === 'history') screen = html`<${History} ...${common} />`;
   else if (tab === 'exercises') screen = html`<${Exercises} ...${common} />`;

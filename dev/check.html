@@ -168,6 +168,41 @@ try {
   eq([tr.unit, tr.points.map(p => p.text)], ['lb', ['BW × 9', '+10 lb × 6']], 'weighted pull-ups trend by added weight');
   tr = trendFor([...ts('a', '2026-11-01', [[null, null, 30], [null, null, 40]])], { kind: 'time' });
   eq(tr.points.map(p => p.text), ['40 sec'], 'holds trend by longest hold');
+  // ── notes import ──
+  const NP = await import('../js/notes-parse.js');
+  const notes = `Old stuff
+Push 3/2 - Gym A
+Bench press - (135x10) (155x8ish) (165x6-7)
+Lateral raise - 20 (left side)
+Hack squat - 45x4 x 8
+Pull-ups - 3 sets
+Curl - 30 x idk
+Leg press - 90 + 45
+Rows - 100 / Lat pulldown - (120x10)
+(130x8)
+Legs - 12//20 - Gym B
+Squat - 225 x 5 x3`;
+  const parsed = NP.parseNotes(notes, '2026-12-15');
+  eq(parsed.sessions.map(s => [s.date, s.name, s.gym]), [['2026-03-02', 'Push', 'Gym A'], ['2025-12-20', 'Legs', 'Gym B']], 'headings: date, name, gym; a future date means last year');
+  eq(parsed.ignored, ['Old stuff'], 'lines before the first heading are listed, not imported');
+  const NL = parsed.sessions[0].lines;
+  const NS = (i, kind) => NP.parseSets(NL[i].data, kind || NP.guessKind(NL[i].name), NL[i].name);
+  const short = r => r.sets.map(x => `${x.weight ?? 'BW'}x${x.reps ?? '-'}${x.approx ? '~' : ''}`).join(' ');
+  eq([short(NS(0)), NS(0).issues], ['135x10 155x8~ 165x6~', []], 'rough reps: lower number, marked ~, no flag');
+  eq([short(NS(1)), NS(1).note], ['20x-', 'left side'], 'weight with no reps; bracket words become a note');
+  eq([short(NS(2)), NS(2).issues.length > 0], ['180x8', true], 'plates on a machine: 45x4 = 180 lb, flagged');
+  eq(short(NS(3)), 'BWx- BWx- BWx-', '"3 sets" with no numbers');
+  eq([short(NS(4)), NS(4).sets[0].note], ['30x-', 'reps not noted'], '"idk" leaves reps blank with a note');
+  eq(short(NS(5)), '135x-', '"90 + 45" adds up');
+  eq([NL[6].name, NL[7].name, NL[6].issues[0]], ['Rows', 'Lat pulldown', 'Two exercises on one line'], 'two exercises on one line are split and flagged');
+  eq([NL[8].name, NL[8].issues[0]], ['Lat pulldown', 'No name: read as more sets of the line above'], 'a bare bracket line continues the line above');
+  const L2 = parsed.sessions[1].lines;
+  eq(NP.parseSets(L2[0].data, 'weight', L2[0].name).sets.map(x => `${x.weight}x${x.reps}`), ['225x5', '225x5', '225x5'], '"225 x 5 x3" = 3 sets');
+  eq(NP.parseSets('', 'weight', 'Abs').issues, ['No numbers to import'], 'nothing to import is flagged');
+  eq(NP.parseSets('(60-8ish)', 'weight', 'Curl').issues.some(x => x.startsWith("Couldn't read")), true, 'a reversed range is flagged, not guessed');
+  eq([NP.nameKey('Rdls'), NP.nameKey('RDL'), NP.nameKey('Romanian deadlift')], ['deadlift romanian', 'deadlift romanian', 'deadlift romanian'], 'name spellings match');
+  eq([NP.nameKey('Single arm tricep press down'), NP.nameKey('Single-arm pressdown')], ['pressdown single', 'pressdown single'], 'single-arm pressdown spellings match');
+  eq(NP.nameKey('Calf raises') === NP.nameKey('Seated calf raise'), false, 'calf raises is not assumed to be seated');
 } catch (e) {
   log(false, 'threw: ' + e.stack);
 }

@@ -145,7 +145,9 @@ export function lastPicksFrom(workouts) {
 export function rowsFor(item, exercise, logged) {
   const maxLogged = Math.max(0, ...logged.filter(s => s.itemId === item.id).map(s => s.n));
   const count = Math.max(item.targets.length, maxLogged);
-  const sides = exercise?.sided ? ['L', 'R'] : [null];
+  // imported sets of one-arm lifts have no side: show them as single rows
+  const sided = exercise?.sided && !logged.some(s => s.itemId === item.id && !s.side);
+  const sides = sided ? ['L', 'R'] : [null];
   const rows = [];
   for (let n = 1; n <= count; n++) {
     const target = item.targets[n - 1] || item.targets[item.targets.length - 1] || {};

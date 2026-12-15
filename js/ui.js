@@ -1,11 +1,11 @@
 // Shared UI pieces.
 import { h, render } from './vendor/preact.js';
-import { useState, useEffect, useLayoutEffect, useRef } from './vendor/preact-hooks.js';
+import { useState, useEffect, useLayoutEffect, useRef, useMemo } from './vendor/preact-hooks.js';
 import htm from './vendor/htm.js';
 import { liveQuery } from './vendor/dexie.js';
 
 export const html = htm.bind(h);
-export { h, render, useState, useEffect, useLayoutEffect, useRef };
+export { h, render, useState, useEffect, useLayoutEffect, useRef, useMemo };
 
 /** True when the person asked the system for less motion. */
 export const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -34,9 +34,10 @@ export const WD1 = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 export function setText(s, kind) {
   if (!s) return '';
   if (kind === 'time') return `${s.sec ?? '—'} sec`;
-  if (kind === 'reps') return `${s.reps ?? '—'} reps`;
-  if (kind === 'bodyweight') return s.weight ? `+${fmtW(s.weight)} × ${s.reps ?? '—'}` : `BW × ${s.reps ?? '—'}`;
-  return `${fmtW(s.weight)} × ${s.reps ?? '—'}`;
+  const r = s.reps == null ? '—' : `${s.approx ? '~' : ''}${s.reps}`;
+  if (kind === 'reps') return `${r} reps`;
+  if (kind === 'bodyweight') return s.weight ? `+${fmtW(s.weight)} × ${r}` : `BW × ${r}`;
+  return `${fmtW(s.weight)} × ${r}`;
 }
 
 // ── sheet ──
