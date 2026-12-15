@@ -157,6 +157,17 @@ try {
   eq(cueFor(it3, { kind: 'time' }, [sess(0, [30])]), null, 'timed holds get no cue');
   const sided = [1, 1, 2, 2].map((n, i) => ({ workoutId: 'x', date: '2026-12-01', n, side: i % 2 ? 'R' : 'L', weight: 30, reps: [12, 11, 12, 12][i] }));
   eq(cueFor({ id: 's', targets: [R(8, 12), R(8, 12)] }, dbx, [sided]).type, 'reps', 'single-arm: the weaker side has to reach the top too');
+  // ── trends ──
+  const { trendFor } = await import('../js/progress.js');
+  const ts = (wid, date, rows) => rows.map(([weight, reps, sec], i) => ({ workoutId: wid, date, n: i + 1, weight, reps, sec }));
+  let tr = trendFor([...ts('a', '2026-11-01', [[60, 12], [70, 8], [70, 7]]), ...ts('b', '2026-11-08', [[75, 6]])], { kind: 'weight' });
+  eq([tr.unit, tr.points.map(p => [p.y, p.text])], ['lb', [[70, '70 lb × 8'], [75, '75 lb × 6']]], 'weight trend: heaviest set per session');
+  tr = trendFor([...ts('a', '2026-11-01', [[0, 9], [0, 8]]), ...ts('b', '2026-11-08', [[null, 11]])], { kind: 'bodyweight' });
+  eq([tr.unit, tr.points.map(p => p.y)], ['reps', [9, 11]], 'unloaded pull-ups trend by best reps');
+  tr = trendFor([...ts('a', '2026-11-01', [[0, 9]]), ...ts('b', '2026-11-08', [[10, 6]])], { kind: 'bodyweight' });
+  eq([tr.unit, tr.points.map(p => p.text)], ['lb', ['BW × 9', '+10 lb × 6']], 'weighted pull-ups trend by added weight');
+  tr = trendFor([...ts('a', '2026-11-01', [[null, null, 30], [null, null, 40]])], { kind: 'time' });
+  eq(tr.points.map(p => p.text), ['40 sec'], 'holds trend by longest hold');
 } catch (e) {
   log(false, 'threw: ' + e.stack);
 }

@@ -1,10 +1,12 @@
-// History, Exercises and You tabs (simple versions; charts, library and backup come in later steps).
-import { html, useState, useLive, Sheet, Menu, toast, fmtDate, setText, WD } from './ui.js';
+// History, Exercises and You tabs, plus the exercise and bodyweight screens.
+import { html, useState, useLive, Sheet, Menu, Keypad, Swipe, toast, fmtDate, fmtW, setText, WD } from './ui.js';
 import { db, save, remove, alive, setPrefs } from './db.js';
 import { setsFor, localDate, weekStartOf, addDays, weekSchedule, previewWorkout, lastPicksFrom } from './model.js';
 import { WorkoutView, ExerciseForm, KINDS, FilterRow } from './workout.js';
 import { MUSCLES, MUSCLE_LABEL, weeklyVolume, flag } from './muscles.js';
 import { useLibrary, fromLibrary, matches, EQUIPMENT } from './library.js';
+import { trendFor } from './progress.js';
+import { TrendChart } from './chart.js';
 
 const half = x => (x < 1 && x > 0 ? '½' : Number.isInteger(x) ? String(x) : `${Math.floor(x)}½`);
 
@@ -139,11 +141,14 @@ export function Exercises({ exercises, go }) {
   </div>`;
 }
 
+const TREND_LABEL = { lb: 'Heaviest set', plus: 'Most added weight', reps: 'Best set', sec: 'Longest hold' };
+
 export function ExerciseScreen({ id, exMap, back }) {
   const ex = exMap[id];
   const [editing, setEditing] = useState(false);
   const sets = useLive(() => setsFor(id), [id], []);
   if (!ex) return html`<div class="screen no-tabs"><div class="nav"><button class="link" onClick=${back}>‹ Back</button></div></div>`;
+  const trend = trendFor(sets, ex);
   const byDate = [];
   for (const s of [...sets].reverse()) {
     const g = byDate.find(x => x.date === s.date) || (byDate.push({ date: s.date, sets: [] }), byDate[byDate.length - 1]);
@@ -154,6 +159,8 @@ export function ExerciseScreen({ id, exMap, back }) {
     <h1 class="title">${ex.name}</h1>
     <p class="sub">${KINDS.find(k => k[0] === ex.kind)?.[1]}${ex.sided ? ' · L then R' : ''}${ex.kind === 'weight' ? ` · ${ex.step || 5} lb jumps` : ''}</p>
     ${muscleText(ex) && html`<p class="sub">${muscleText(ex)}</p>`}
+    ${trend.points.length > 1 && html`<div class="section">${TREND_LABEL[trend.unit === 'lb' && ex.kind === 'bodyweight' ? 'plus' : trend.unit]}</div>
+      <${TrendChart} points=${trend.points} unit=${trend.unit} />`}
     <div class="section">History</div>
     ${!byDate.length ? html`<div class="list"><div class="li"><span class="t mute">Nothing logged yet</span></div></div>`
     : html`<div class="list">${byDate.map(g => html`<div class="li">
@@ -168,19 +175,66 @@ export function ExerciseScreen({ id, exMap, back }) {
   </div>`;
 }
 
+const bwList = () => db.bodyweights.toArray().then(r => r.filter(alive).sort((a, b) => a.date.localeCompare(b.date)));
+
 export function You({ prefs, go }) {
   const order = [1, 2, 3, 4, 5, 6, 0];
+  const bws = useLive(bwList, [], []);
+  const latest = bws[bws.length - 1];
   return html`<div class="screen">
     <div class="nav"></div>
     <h1 class="title">You</h1>
     <div class="section">Training</div>
     <div class="list">
       <button class="li" onClick=${() => go({ type: 'split' })}><span class="t">My split</span><span class="chev"></span></button>
+      <button class="li" onClick=${() => go({ type: 'bodyweight' })}><span class="t">Bodyweight</span>
+        ${latest && html`<span class="mute num">${fmtW(latest.weight)} lb</span>`}<span class="chev"></span></button>
     </div>
     <div class="section">Week starts on</div>
     <div class="wkd" style="grid-template-columns:repeat(7,minmax(0,1fr))">
       ${order.map(d => html`<button class=${prefs.weekStart === d ? 'on' : ''} onClick=${() => setPrefs({ weekStart: d })}>${WD[d]}</button>`)}
     </div>
     <p class="hint" style="margin-top:28px">Your data stays on this phone.</p>
+  </div>`;
+}
+
+export function BodyweightScreen({ back }) {
+  const list = useLive(bwList, [], []);
+  const [entry, setEntry] = useState(null); // { date, rec? } while the keypad is open
+  const [menu, setMenu] = useState(null);
+  const today = localDate();
+  const todays = list.find(b => b.date === today);
+  const latest = list[list.length - 1];
+  const points = list.map(b => ({ date: b.date, y: b.weight, text: `${fmtW(b.weight)} lb` }));
+  async function put(date, weight, rec) {
+    if (weight == null || !(weight > 0)) return;
+    const same = rec || list.find(b => b.date === date);
+    await save('bodyweights', { ...(same || {}), date, weight });
+  }
+  function del(b) {
+    remove('bodyweights', b.id);
+    toast(`Removed ${fmtDate(b.date)}`, () => save('bodyweights', { ...b, deleted: 0 }));
+  }
+  return html`<div class="screen no-tabs">
+    <div class="nav"><button class="link" onClick=${back}>‹ You</button></div>
+    <h1 class="title">Bodyweight</h1>
+    <button class="bw-today" onClick=${() => setEntry({ date: today, rec: todays })}>
+      <span class="mute">Today</span>
+      <span class="big num">${todays ? fmtW(todays.weight) : html`<span class="faint">${latest ? fmtW(latest.weight) : '—'}</span>`}<small>lb</small></span>
+      <span class="mute small">${todays ? 'Tap to change' : 'Tap to log'}</span>
+    </button>
+    ${points.length > 1 && html`<div class="section">Trend</div><${TrendChart} points=${points} unit="lb" />`}
+    ${list.length > 0 && html`<div class="section">Log</div>
+      <div class="list">${[...list].reverse().map(b => html`<${Swipe} key=${b.id} label="Delete" onAction=${() => del(b)}>
+        <button class="li" onClick=${() => setMenu(b)}><span class="t">${fmtDate(b.date)}</span><span class="num">${fmtW(b.weight)} lb</span></button>
+      </${Swipe}>`)}</div>`}
+    <p class="hint" style="margin-top:14px">One entry a day. Weigh in at the same time of day for a fair trend.</p>
+    ${entry && html`<${Keypad} label=${entry.date === today ? 'Bodyweight today' : fmtDate(entry.date)} unit="lb"
+      value=${entry.rec?.weight ?? latest?.weight} onClose=${() => setEntry(null)}
+      onDone=${v => { put(entry.date, v, entry.rec); setEntry(null); }} />`}
+    ${menu && html`<${Menu} title=${`${fmtDate(menu.date)} · ${fmtW(menu.weight)} lb`} onClose=${() => setMenu(null)} items=${[
+      { label: 'Change', onClick: () => setEntry({ date: menu.date, rec: menu }) },
+      { label: 'Delete', onClick: () => del(menu) },
+    ]} />`}
   </div>`;
 }

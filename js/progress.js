@@ -86,3 +86,36 @@ export function cueFor(item, ex, sessions) {
     why: maxes.length === 1 ? `Get every set to ${maxes[0]}, then go up ${lb(step)}.` : `Hit the top of each set's range, then go up ${lb(step)}.`,
   };
 }
+
+/**
+ * One point per session for the exercise's trend chart, oldest first.
+ * Weight lifts plot the heaviest weight; bodyweight lifts plot added weight
+ * (or best reps if never loaded); holds plot the longest hold; jumps plot best reps.
+ */
+export function trendFor(sets, ex) {
+  const by = new Map();
+  for (const s of sets) (by.get(s.workoutId) || by.set(s.workoutId, []).get(s.workoutId)).push(s);
+  const sessions = [...by.values()].sort((a, b) => a[0].date.localeCompare(b[0].date));
+  const k = ex?.kind || 'weight';
+  const loaded = k === 'weight' || (k === 'bodyweight' && sets.some(s => s.weight > 0));
+  const unit = k === 'time' ? 'sec' : loaded ? 'lb' : 'reps';
+  const points = [];
+  for (const ss of sessions) {
+    const date = ss[0].date;
+    if (k === 'time') {
+      const sec = Math.max(...ss.map(s => s.sec ?? 0));
+      if (sec) points.push({ date, y: sec, text: `${sec} sec` });
+    } else if (loaded) {
+      const top = Math.max(...ss.map(s => s.weight || 0));
+      const reps = Math.max(...ss.filter(s => (s.weight || 0) === top).map(s => s.reps ?? 0));
+      if (top || k === 'bodyweight') {
+        const w = `${+top.toFixed(2)} lb`;
+        points.push({ date, y: top, text: `${k === 'bodyweight' ? (top ? '+' + w : 'BW') : w}${reps ? ` × ${reps}` : ''}` });
+      }
+    } else {
+      const reps = Math.max(...ss.map(s => s.reps ?? 0));
+      if (reps) points.push({ date, y: reps, text: `${reps} reps` });
+    }
+  }
+  return { unit, points };
+}
