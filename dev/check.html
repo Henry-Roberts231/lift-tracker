@@ -93,6 +93,37 @@ try {
   await save('workouts', { weekStart: ws, dayId: null, name: 'Arms', date: '2026-12-16', status: 'done', items: [] });
   sched = m.weekSchedule(template, await all('workouts'), ws);
   eq(sched.map(s => s.name), ['Upper', 'Lower A', 'Push', 'Arms', 'Pull', 'Lower B'], 'extra workout slots into the week by date');
+  // ── volume ──
+  const { weeklyVolume, flag } = await import('../js/muscles.js');
+  await db.workouts.clear(); await db.sets.clear();
+  const ws2 = '2026-12-21';
+  const weekOf = async () => {
+    const wk = await all('workouts');
+    return m.weekSchedule(template, wk, ws2).filter(e => e.date)
+      .map(e => e.workoutId ? wk.find(w => w.id === e.workoutId) : m.previewWorkout(template, ws2, e.dayId, {}));
+  };
+  const exMap2 = Object.fromEntries(exercises.map(e => [e.id, e]));
+  let vol = weeklyVolume(await weekOf(), exMap2, []);
+  const p = id => vol[id]?.planned ?? 0;
+  eq([p('chest'), p('sideDelts'), p('quads'), p('calves'), p('triceps'), p('rearDelts')], [15, 11, 14, 6, 16.5, 8.5],
+    'Fall Block planned week: chest 15, side delts 11, quads 14, calves 6, triceps 16.5, rear delts 8.5');
+  eq([flag('calves', 6), flag('triceps', 16.5), flag('chest', 15), flag('forearms', 0)], ['under', 'over', null, null], 'flags: under / over / in range / never flagged');
+  await m.setSkipped(template, ws2, push, true);
+  vol = weeklyVolume(await weekOf(), exMap2, []);
+  eq([p('chest'), flag('chest', p('chest'))], [6, 'under'], 'skipping Push drops chest to 6 (under)');
+  // log 2 of 3 incline sets and finish Upper: only logged sets count once done
+  let up = await m.materialize(template, ws2, upper.id);
+  const incItem = up.items[0];
+  await saveMany('sets', [1, 2].map(n => ({ workoutId: up.id, itemId: incItem.id, exerciseId: inc, date: ws2, n, side: null, weight: 70, reps: 8 })));
+  await save('workouts', { ...up, status: 'done' });
+  const logged2 = await all('sets');
+  vol = weeklyVolume(await weekOf(), exMap2, logged2);
+  eq([vol.chest.done, p('chest'), vol.frontDelts.done], [2, 2, 1], 'finished Upper with only 2 incline sets logged: chest counts 2 (unlogged pec deck drops out), front delts 1');
+  // library file
+  const lib = await (await fetch('../data/library.json')).json();
+  const L = n => lib.find(e => e.name === n);
+  eq([lib.length > 700, L('Side Lateral Raise').primary, L('Face Pull').primary, L('Barbell Bench Press - Medium Grip').secondary.includes('frontDelts')],
+    [true, ['sideDelts'], ['rearDelts'], true], 'library: delts split into side / rear / front');
 } catch (e) {
   log(false, 'threw: ' + e.stack);
 }

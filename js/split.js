@@ -1,6 +1,6 @@
 // First run, and editing the weekly split (template).
 import { html, useState, Sheet, Stepper, toast, WD } from './ui.js';
-import { save, saveMany, uid, setPrefs } from './db.js';
+import { db, save, saveMany, uid, setPrefs } from './db.js';
 import { targetText } from './model.js';
 import { ExercisePicker, defaultTargets } from './workout.js';
 import { buildFallBlock } from './seed/fall-block.js';
@@ -69,7 +69,8 @@ export function DayScreen({ template, prefs, dayId, exercises, exMap, back }) {
   const saveName = () => name.trim() && name.trim() !== day.name && update(d => { d.name = name.trim(); });
 
   async function addSlot(exId) {
-    await update(d => d.slots.push({ id: uid(), options: [exId], targets: defaultTargets(exMap[exId]?.kind), minSets: 3, rir: null }));
+    const ex = await db.exercises.get(exId); // may have just been added from the library
+    await update(d => d.slots.push({ id: uid(), options: [exId], targets: defaultTargets(ex?.kind), minSets: 3, rir: null }));
   }
   async function deleteDay() {
     const before = structuredClone(template);

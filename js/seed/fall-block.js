@@ -1,54 +1,54 @@
 // Starter template: "Fall Block". Exercises, set counts and rep ranges only.
-// Muscles are filled in at the exercise-library step.
+// Muscles use the ids in js/muscles.js.
 
 import { uid } from '../db.js';
 
-// name → { kind, sided, equipment }
+// name → { kind, sided, equipment, primary, secondary }
 const EX = {
-  'Incline DB press':                 { kind: 'weight', equipment: 'dumbbell' },
-  'Pull-up':                          { kind: 'bodyweight', equipment: 'body only' },
-  'Cable row':                        { kind: 'weight', equipment: 'cable' },
-  'Chest-supported row':              { kind: 'weight', equipment: 'machine' },
-  'Machine shoulder press':           { kind: 'weight', equipment: 'machine' },
-  'Pec deck':                         { kind: 'weight', equipment: 'machine' },
-  'Single-arm cable curl':            { kind: 'weight', equipment: 'cable', sided: true },
-  'Single-arm pressdown':             { kind: 'weight', equipment: 'cable', sided: true },
-  'Cable lateral raise':              { kind: 'weight', equipment: 'cable' },
-  'Rear delt fly':                    { kind: 'weight', equipment: 'machine' },
-  'Box jump':                         { kind: 'reps', equipment: 'other' },
-  'Broad jump':                       { kind: 'reps', equipment: 'body only' },
-  'Isometric push into pins':         { kind: 'time', equipment: 'barbell' },
-  'Back squat':                       { kind: 'weight', equipment: 'barbell' },
-  'Romanian deadlift':                { kind: 'weight', equipment: 'barbell' },
-  'Leg extension':                    { kind: 'weight', equipment: 'machine' },
-  'Calf raise on hack squat':         { kind: 'weight', equipment: 'machine' },
-  'Hanging leg raise':                { kind: 'bodyweight', equipment: 'body only' },
-  'Barbell bench':                    { kind: 'weight', equipment: 'barbell' },
-  'Incline machine press':            { kind: 'weight', equipment: 'machine' },
-  'Smith incline press':              { kind: 'weight', equipment: 'machine' },
-  'Seated DB shoulder press':         { kind: 'weight', equipment: 'dumbbell' },
-  'Cable fly':                        { kind: 'weight', equipment: 'cable' },
-  'Lateral raise':                    { kind: 'weight', equipment: 'dumbbell' },
-  'Rope pressdown':                   { kind: 'weight', equipment: 'cable' },
-  'Single-arm overhead cable extension': { kind: 'weight', equipment: 'cable', sided: true },
-  'T-bar row':                        { kind: 'weight', equipment: 'machine' },
-  'Lat pulldown':                     { kind: 'weight', equipment: 'cable' },
-  'Single-arm cable row':             { kind: 'weight', equipment: 'cable', sided: true },
-  'Single-arm DB row':                { kind: 'weight', equipment: 'dumbbell', sided: true },
-  'Cable lat pullover':               { kind: 'weight', equipment: 'cable' },
-  'Face pull':                        { kind: 'weight', equipment: 'cable' },
-  'Single-arm preacher curl':         { kind: 'weight', equipment: 'machine', sided: true },
-  'Hammer curl':                      { kind: 'weight', equipment: 'dumbbell' },
-  'Forearm curl':                     { kind: 'weight', equipment: 'barbell' },
-  'Power clean':                      { kind: 'weight', equipment: 'barbell' },
-  'Trap-bar jump':                    { kind: 'weight', equipment: 'other' },
-  'Drop landing':                     { kind: 'reps', equipment: 'other' },
-  'Depth jump':                       { kind: 'reps', equipment: 'other' },
-  'Bulgarian split squat':            { kind: 'weight', equipment: 'dumbbell', sided: true },
-  'Leg curl':                         { kind: 'weight', equipment: 'machine' },
-  'Cable knee drive':                 { kind: 'weight', equipment: 'cable', sided: true },
-  'Band knee drive':                  { kind: 'reps', equipment: 'bands', sided: true },
-  'Seated calf raise':                { kind: 'weight', equipment: 'machine' },
+  'Incline DB press':                 { kind: 'weight', equipment: 'dumbbell', primary: ['chest'], secondary: ['frontDelts', 'triceps'] },
+  'Pull-up':                          { kind: 'bodyweight', equipment: 'body only', primary: ['lats'], secondary: ['biceps', 'upperBack'] },
+  'Cable row':                        { kind: 'weight', equipment: 'cable', primary: ['upperBack'], secondary: ['lats', 'biceps', 'rearDelts'] },
+  'Chest-supported row':              { kind: 'weight', equipment: 'machine', primary: ['upperBack'], secondary: ['lats', 'biceps', 'rearDelts'] },
+  'Machine shoulder press':           { kind: 'weight', equipment: 'machine', primary: ['frontDelts'], secondary: ['sideDelts', 'triceps'] },
+  'Pec deck':                         { kind: 'weight', equipment: 'machine', primary: ['chest'], secondary: [] },
+  'Single-arm cable curl':            { kind: 'weight', equipment: 'cable', sided: true, primary: ['biceps'], secondary: ['forearms'] },
+  'Single-arm pressdown':             { kind: 'weight', equipment: 'cable', sided: true, primary: ['triceps'], secondary: [] },
+  'Cable lateral raise':              { kind: 'weight', equipment: 'cable', primary: ['sideDelts'], secondary: [] },
+  'Rear delt fly':                    { kind: 'weight', equipment: 'machine', primary: ['rearDelts'], secondary: ['upperBack'] },
+  'Box jump':                         { kind: 'reps', equipment: 'other', primary: ['quads'], secondary: ['glutes', 'calves'] },
+  'Broad jump':                       { kind: 'reps', equipment: 'body only', primary: ['quads'], secondary: ['glutes', 'hamstrings'] },
+  'Isometric push into pins':         { kind: 'time', equipment: 'barbell', primary: ['quads'], secondary: ['glutes'] },
+  'Back squat':                       { kind: 'weight', equipment: 'barbell', primary: ['quads'], secondary: ['glutes', 'adductors', 'lowerBack'] },
+  'Romanian deadlift':                { kind: 'weight', equipment: 'barbell', primary: ['hamstrings'], secondary: ['glutes', 'lowerBack'] },
+  'Leg extension':                    { kind: 'weight', equipment: 'machine', primary: ['quads'], secondary: [] },
+  'Calf raise on hack squat':         { kind: 'weight', equipment: 'machine', primary: ['calves'], secondary: [] },
+  'Hanging leg raise':                { kind: 'bodyweight', equipment: 'body only', primary: ['abs'], secondary: [] },
+  'Barbell bench':                    { kind: 'weight', equipment: 'barbell', primary: ['chest'], secondary: ['frontDelts', 'triceps'] },
+  'Incline machine press':            { kind: 'weight', equipment: 'machine', primary: ['chest'], secondary: ['frontDelts', 'triceps'] },
+  'Smith incline press':              { kind: 'weight', equipment: 'machine', primary: ['chest'], secondary: ['frontDelts', 'triceps'] },
+  'Seated DB shoulder press':         { kind: 'weight', equipment: 'dumbbell', primary: ['frontDelts'], secondary: ['sideDelts', 'triceps'] },
+  'Cable fly':                        { kind: 'weight', equipment: 'cable', primary: ['chest'], secondary: [] },
+  'Lateral raise':                    { kind: 'weight', equipment: 'dumbbell', primary: ['sideDelts'], secondary: [] },
+  'Rope pressdown':                   { kind: 'weight', equipment: 'cable', primary: ['triceps'], secondary: [] },
+  'Single-arm overhead cable extension': { kind: 'weight', equipment: 'cable', sided: true, primary: ['triceps'], secondary: [] },
+  'T-bar row':                        { kind: 'weight', equipment: 'machine', primary: ['upperBack'], secondary: ['lats', 'biceps', 'rearDelts'] },
+  'Lat pulldown':                     { kind: 'weight', equipment: 'cable', primary: ['lats'], secondary: ['biceps', 'upperBack'] },
+  'Single-arm cable row':             { kind: 'weight', equipment: 'cable', sided: true, primary: ['lats'], secondary: ['upperBack', 'biceps', 'rearDelts'] },
+  'Single-arm DB row':                { kind: 'weight', equipment: 'dumbbell', sided: true, primary: ['lats'], secondary: ['upperBack', 'biceps', 'rearDelts'] },
+  'Cable lat pullover':               { kind: 'weight', equipment: 'cable', primary: ['lats'], secondary: [] },
+  'Face pull':                        { kind: 'weight', equipment: 'cable', primary: ['rearDelts'], secondary: ['upperBack'] },
+  'Single-arm preacher curl':         { kind: 'weight', equipment: 'machine', sided: true, primary: ['biceps'], secondary: [] },
+  'Hammer curl':                      { kind: 'weight', equipment: 'dumbbell', primary: ['biceps'], secondary: ['forearms'] },
+  'Forearm curl':                     { kind: 'weight', equipment: 'barbell', primary: ['forearms'], secondary: [] },
+  'Power clean':                      { kind: 'weight', equipment: 'barbell', primary: ['quads'], secondary: ['glutes', 'hamstrings', 'upperBack'] },
+  'Trap-bar jump':                    { kind: 'weight', equipment: 'other', primary: ['quads'], secondary: ['glutes', 'hamstrings'] },
+  'Drop landing':                     { kind: 'reps', equipment: 'other', primary: ['quads'], secondary: ['glutes'] },
+  'Depth jump':                       { kind: 'reps', equipment: 'other', primary: ['quads'], secondary: ['glutes', 'calves'] },
+  'Bulgarian split squat':            { kind: 'weight', equipment: 'dumbbell', sided: true, primary: ['quads'], secondary: ['glutes', 'adductors'] },
+  'Leg curl':                         { kind: 'weight', equipment: 'machine', primary: ['hamstrings'], secondary: [] },
+  'Cable knee drive':                 { kind: 'weight', equipment: 'cable', sided: true, primary: ['abs'], secondary: ['quads'] },
+  'Band knee drive':                  { kind: 'reps', equipment: 'bands', sided: true, primary: ['abs'], secondary: ['quads'] },
+  'Seated calf raise':                { kind: 'weight', equipment: 'machine', primary: ['calves'], secondary: [] },
 };
 
 const r = (min, max = min) => ({ min, max });
@@ -107,13 +107,16 @@ const DAYS = [
   ]],
 ];
 
+/** name → { primary, secondary }, for filling muscles into exercises saved before muscles existed. */
+export const FALL_BLOCK_MUSCLES = Object.fromEntries(Object.entries(EX).map(([n, e]) => [n, { primary: e.primary, secondary: e.secondary }]));
+
 export function buildFallBlock() {
   const ids = {};
   const exercises = Object.entries(EX).map(([name, e]) => {
     ids[name] = uid();
     return {
       id: ids[name], name, kind: e.kind, sided: !!e.sided, step: 5, equipment: e.equipment,
-      primary: [], secondary: [], source: 'custom', libraryId: null,
+      primary: e.primary, secondary: e.secondary, source: 'custom', libraryId: null,
     };
   });
   const days = DAYS.map(([name, wd, slots]) => ({

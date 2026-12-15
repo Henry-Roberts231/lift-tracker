@@ -2,6 +2,8 @@
 import { html, useState, useEffect, useLive, Sheet, Keypad, Menu, Reveal, Swipe, toast, fmtW, fmtDate, setText } from './ui.js';
 import { db, save, remove, uid, alive } from './db.js';
 import { rowsFor, prefill, targetText, lastTime, localDate } from './model.js';
+import { MUSCLES, MUSCLE_LABEL } from './muscles.js';
+import { useLibrary, fromLibrary, matches } from './library.js';
 
 const rowKey = r => `${r.itemId}:${r.n}:${r.side || ''}`;
 const sameRow = r => s => s.itemId === r.itemId && s.n === r.n && (s.side || null) === (r.side || null);
@@ -123,13 +125,16 @@ export function WorkoutView({ w, ensure, exMap, exercises, gyms }) {
     for (const s of logged.filter(s => s.itemId === item.id)) await save('sets', { ...s, exerciseId: exId });
   }
 
-  const addItem = exId => updateW(c => {
-    c.items.push({
-      id: uid(), slotId: null, exerciseId: exId, options: [exId],
-      targets: defaultTargets(exMap[exId]?.kind), minSets: 3, rir: null, note: '',
+  async function addItem(exId) {
+    const ex = await db.exercises.get(exId); // may have just been added from the library
+    await updateW(c => {
+      c.items.push({
+        id: uid(), slotId: null, exerciseId: exId, options: [exId],
+        targets: defaultTargets(ex?.kind), minSets: 3, rir: null, note: '',
+      });
+      return c;
     });
-    return c;
-  });
+  }
 
   const finish = () => updateW(c => ({ ...c, status: 'done', finishedAt: Date.now() }));
 
@@ -277,32 +282,58 @@ function GymSheet({ value, gyms, onPick, onClose }) {
   </${Sheet}>`;
 }
 
+/** Horizontal row of filter chips. options: [[value, label]] */
+export function FilterRow({ options, value, onChange, all = 'All' }) {
+  return html`<div class="filters">
+    <button class=${'opt' + (value == null ? ' on' : '')} onClick=${() => onChange(null)}>${all}</button>
+    ${options.map(([v, l]) => html`<button key=${v} class=${'opt' + (value === v ? ' on' : '')} onClick=${() => onChange(value === v ? null : v)}>${l}</button>`)}
+  </div>`;
+}
+
+const MUSCLE_FILTERS = MUSCLES.filter(m => m[2]).map(([id, l]) => [id, l]);
+const muscleLine = e => [...(e.primary || []), ...(e.secondary || [])].slice(0, 3).map(m => MUSCLE_LABEL[m]).join(', ');
+
 export function ExercisePicker({ title, exercises, first = [], firstLabel, exclude, onPick, onClose }) {
+  const lib = useLibrary();
   const [q, setQ] = useState('');
+  const [muscle, setMuscle] = useState(null);
   const [creating, setCreating] = useState(false);
   const ql = q.trim().toLowerCase();
   const top = first.map(id => exercises.find(e => e.id === id)).filter(Boolean);
-  const rest = exercises.filter(e => e.id !== exclude && !first.includes(e.id) && e.name.toLowerCase().includes(ql))
+  const mine = exercises.filter(e => e.id !== exclude && !first.includes(e.id) && matches(e, ql, muscle))
     .sort((a, b) => a.name.localeCompare(b.name));
+  const have = new Set(exercises.flatMap(e => [e.libraryId, e.name.toLowerCase()]));
+  const libHits = ql || muscle ? lib.filter(e => !have.has(e.id) && !have.has(e.name.toLowerCase()) && matches(e, ql, muscle)).slice(0, 40) : [];
   const exact = exercises.some(e => e.name.toLowerCase() === ql);
   if (creating) {
     return html`<${Sheet} title="New exercise" onClose=${onClose}>
-      <${ExerciseForm} initial=${{ name: q.trim() }} onCancel=${() => setCreating(false)}
+      <${ExerciseForm} initial=${{ name: q.trim(), primary: muscle ? [muscle] : [] }} onCancel=${() => setCreating(false)}
         onSave=${async e => onPick((await save('exercises', e)).id)} />
     </${Sheet}>`;
   }
+  const item = (e, onClick) => html`<button class="li" key=${e.id} onClick=${onClick}><span class="t">${e.name}${muscleLine(e) && html`<small>${muscleLine(e)}</small>`}</span></button>`;
   return html`<${Sheet} title=${title} onClose=${onClose}>
     <input placeholder="Search exercises" value=${q} onInput=${e => setQ(e.target.value)} />
-    ${!ql && top.length > 0 && html`<div class="section">${firstLabel}</div>
-      <div class="list">${top.map(e => html`<button class="li" onClick=${() => onPick(e.id)}><span class="t">${e.name}</span></button>`)}</div>`}
+    <${FilterRow} options=${MUSCLE_FILTERS} value=${muscle} onChange=${setMuscle} all="All muscles" />
+    ${!ql && !muscle && top.length > 0 && html`<div class="section">${firstLabel}</div>
+      <div class="list">${top.map(e => item(e, () => onPick(e.id)))}</div>`}
+    <div class="section">Your exercises</div>
+    <div class="list">
+      ${mine.map(e => item(e, () => onPick(e.id)))}
+      ${!mine.length && html`<div class="li"><span class="t mute">No matches</span></div>`}
+    </div>
+    ${libHits.length > 0 && html`<div class="section">Library</div>
+      <div class="list">${libHits.map(e => item(e, async () => onPick((await fromLibrary(e)).id)))}</div>`}
     ${ql && !exact && html`<div class="list" style="margin-top:12px"><button class="li" onClick=${() => setCreating(true)}>
       <span class="t">Create “${q.trim()}”<small>New exercise</small></span></button></div>`}
-    <div class="section">${ql ? 'Matches' : 'All exercises'}</div>
-    <div class="list">
-      ${rest.map(e => html`<button class="li" key=${e.id} onClick=${() => onPick(e.id)}><span class="t">${e.name}</span></button>`)}
-      ${!rest.length && html`<div class="li"><span class="t mute">No matches</span></div>`}
-    </div>
+    ${!ql && !muscle && html`<p class="hint" style="margin-top:14px">Search or pick a muscle to browse ${lib.length || 'the'} library exercises.</p>`}
   </${Sheet}>`;
+}
+
+function MusclePicker({ value, other, onChange }) {
+  return html`<div class="opts">${MUSCLES.map(([id, l]) => html`<button key=${id}
+    class=${'opt small' + (value.includes(id) ? ' on' : '')} disabled=${other.includes(id)}
+    onClick=${() => onChange(value.includes(id) ? value.filter(x => x !== id) : [...value, id])}>${l}</button>`)}</div>`;
 }
 
 export function ExerciseForm({ initial, onSave, onCancel }) {
@@ -319,6 +350,10 @@ export function ExerciseForm({ initial, onSave, onCancel }) {
       </div></div>
     ${e.kind === 'weight' && html`<div class="field"><label>Smallest weight jump</label>
       <div class="opts">${[2.5, 5, 10].map(s => html`<button class=${'opt' + (e.step === s ? ' on' : '')} onClick=${() => put('step', s)}>${s} lb</button>`)}</div></div>`}
+    <div class="field"><label>Main muscles (count as 1 set)</label>
+      <${MusclePicker} value=${e.primary || []} other=${e.secondary || []} onChange=${v => put('primary', v)} /></div>
+    <div class="field"><label>Also works (count as ½ set)</label>
+      <${MusclePicker} value=${e.secondary || []} other=${e.primary || []} onChange=${v => put('secondary', v)} /></div>
     <div class="actions">
       <button class="btn alt" onClick=${onCancel}>Cancel</button>
       <button class="btn" disabled=${!e.name?.trim()} onClick=${() => onSave({ ...e, name: e.name.trim() })}>Save</button>

@@ -1,10 +1,45 @@
 // History, Exercises and You tabs (simple versions; charts, library and backup come in later steps).
 import { html, useState, useLive, Sheet, Menu, toast, fmtDate, setText, WD } from './ui.js';
 import { db, save, remove, alive, setPrefs } from './db.js';
-import { setsFor } from './model.js';
-import { WorkoutView, ExerciseForm, KINDS } from './workout.js';
+import { setsFor, localDate, weekStartOf, addDays, weekSchedule, previewWorkout, lastPicksFrom } from './model.js';
+import { WorkoutView, ExerciseForm, KINDS, FilterRow } from './workout.js';
+import { MUSCLES, MUSCLE_LABEL, weeklyVolume, flag } from './muscles.js';
+import { useLibrary, fromLibrary, matches, EQUIPMENT } from './library.js';
 
-export function History({ workouts, go }) {
+const half = x => (x < 1 && x > 0 ? '½' : Number.isInteger(x) ? String(x) : `${Math.floor(x)}½`);
+
+function WeekVolume({ prefs, template, workouts, exMap }) {
+  const ws = weekStartOf(localDate(), prefs.weekStart);
+  const sets = useLive(() => db.sets.where('date').between(ws, addDays(ws, 6), true, true).toArray().then(r => r.filter(alive)), [ws], []);
+  const picks = lastPicksFrom(workouts);
+  const week = weekSchedule(template, workouts, ws).filter(e => e.date)
+    .map(e => (e.workoutId ? workouts.find(w => w.id === e.workoutId) : previewWorkout(template, ws, e.dayId, picks)))
+    .filter(Boolean);
+  const vol = weeklyVolume(week, exMap, sets);
+  const rows = MUSCLES.filter(([id, , range]) => range || vol[id]?.planned);
+  return html`
+    <div class="section">This week · sets per muscle</div>
+    <div class="vol">
+      ${rows.map(([id, label, range]) => {
+        const v = vol[id] || { done: 0, planned: 0 };
+        const f = flag(id, v.planned);
+        const max = Math.max(25, v.planned);
+        const pct = x => `${Math.min(100, (x / max) * 100)}%`;
+        return html`<div class=${'vrow' + (range ? '' : ' quiet') + (f ? ' flagged' : '')} key=${id}>
+          <span class="m">${label}</span>
+          <div class="vbar" aria-hidden="true">
+            ${range && html`<span class="band" style=${`left:${pct(range[0])};width:calc(${pct(range[1])} - ${pct(range[0])})`}></span>`}
+            <i class="plan" style=${`width:${pct(v.planned)}`}></i>
+            <i class="done" style=${`width:${pct(v.done)}`}></i>
+          </div>
+          <span class="n">${half(v.planned)}${f && html`<small>${f}</small>`}</span>
+        </div>`;
+      })}
+    </div>
+    <p class="hint" style="text-align:left;margin:8px 4px 0">Logged sets in white, the rest of this week's plan in grey. Lines mark the target range. Main muscle = 1 set, helping muscle = ½.</p>`;
+}
+
+export function History({ prefs, template, workouts, exMap, go }) {
   const counts = useLive(async () => {
     const c = {};
     for (const s of await db.sets.toArray()) if (alive(s)) c[s.workoutId] = (c[s.workoutId] || 0) + 1;
@@ -15,8 +50,10 @@ export function History({ workouts, go }) {
   return html`<div class="screen">
     <div class="nav"></div>
     <h1 class="title">History</h1>
-    ${!list.length ? html`<div class="empty-state"><h2>No workouts yet</h2><p>Finished workouts show up here.</p></div>`
-    : html`<div class="list" style="margin-top:16px">${list.map(w => html`
+    <${WeekVolume} prefs=${prefs} template=${template} workouts=${workouts} exMap=${exMap} />
+    <div class="section">Workouts</div>
+    ${!list.length ? html`<div class="list"><div class="li"><span class="t mute">Finished workouts show up here.</span></div></div>`
+    : html`<div class="list">${list.map(w => html`
         <button class="li" key=${w.id} onClick=${() => go({ type: 'workout', id: w.id })}>
           <span class="t">${w.name}<small>${fmtDate(w.date)}${w.gym ? ` · ${w.gym}` : ''}</small></span>
           <span class="r num">${w.status === 'active' ? 'In progress' : `${counts[w.id] || 0} sets`}</span><span class="chev"></span>
@@ -49,23 +86,55 @@ export function WorkoutScreen({ id, workouts, exMap, exercises, gyms, back }) {
   </div>`;
 }
 
+const MUSCLE_FILTERS = MUSCLES.filter(m => m[2] || ['forearms'].includes(m[0])).map(([id, l]) => [id, l]);
+const muscleText = e => [(e.primary || []).map(m => MUSCLE_LABEL[m]).join(', '), (e.secondary || []).length && `also ${(e.secondary || []).map(m => MUSCLE_LABEL[m]).join(', ')}`].filter(Boolean).join(' · ');
+const equipLabel = eq => EQUIPMENT.find(x => x[0] === eq)?.[1] || eq || '';
+
 export function Exercises({ exercises, go }) {
+  const lib = useLibrary();
   const [q, setQ] = useState('');
+  const [muscle, setMuscle] = useState(null);
+  const [equip, setEquip] = useState(null);
   const [adding, setAdding] = useState(false);
+  const [peek, setPeek] = useState(null);
   const ql = q.trim().toLowerCase();
-  const list = exercises.filter(e => e.name.toLowerCase().includes(ql)).sort((a, b) => a.name.localeCompare(b.name));
+  const list = exercises.filter(e => matches(e, ql, muscle, equip)).sort((a, b) => a.name.localeCompare(b.name));
+  const have = new Set(exercises.flatMap(e => [e.libraryId, e.name.toLowerCase()]));
+  const browsing = ql || muscle || equip;
+  const libList = browsing ? lib.filter(e => !have.has(e.id) && !have.has(e.name.toLowerCase()) && matches(e, ql, muscle, equip)) : [];
   return html`<div class="screen">
     <div class="nav"><span></span><button class="link strong" onClick=${() => setAdding(true)}>New</button></div>
     <h1 class="title">Exercises</h1>
-    <input style="margin:12px 0 14px" placeholder="Search" value=${q} onInput=${e => setQ(e.target.value)} />
+    <input style="margin-top:12px" placeholder=${`Search yours and ${lib.length || ''} more`} value=${q} onInput=${e => setQ(e.target.value)} />
+    <${FilterRow} options=${MUSCLE_FILTERS} value=${muscle} onChange=${setMuscle} all="All muscles" />
+    <${FilterRow} options=${EQUIPMENT} value=${equip} onChange=${setEquip} all="All equipment" />
+    <div class="section">Your exercises</div>
     <div class="list">
       ${list.map(e => html`<button class="li" key=${e.id} onClick=${() => go({ type: 'exercise', id: e.id })}>
-        <span class="t">${e.name}<small>${KINDS.find(k => k[0] === e.kind)?.[1]}${e.sided ? ' · L then R' : ''}</small></span><span class="chev"></span></button>`)}
+        <span class="t">${e.name}<small>${muscleText(e) || KINDS.find(k => k[0] === e.kind)?.[1]}</small></span><span class="chev"></span></button>`)}
       ${!list.length && html`<div class="li"><span class="t mute">No matches</span></div>`}
     </div>
+    ${browsing ? html`<div class="section">Library · ${libList.length}</div>
+      <div class="list">
+        ${libList.slice(0, 80).map(e => html`<button class="li" key=${e.id} onClick=${() => setPeek(e)}>
+          <span class="t">${e.name}<small>${muscleText(e)}${e.equipment ? ` · ${equipLabel(e.equipment)}` : ''}</small></span></button>`)}
+        ${!libList.length && html`<div class="li"><span class="t mute">No library matches</span></div>`}
+      </div>
+      ${libList.length > 80 && html`<p class="hint">Showing 80. Narrow the search to see more.</p>`}`
+    : html`<p class="hint" style="margin-top:14px">Search or pick a filter to browse the exercise library.</p>`}
     ${adding && html`<${Sheet} title="New exercise" onClose=${() => setAdding(false)}>
-      <${ExerciseForm} initial=${{ name: q.trim() }} onCancel=${() => setAdding(false)}
+      <${ExerciseForm} initial=${{ name: q.trim(), primary: muscle ? [muscle] : [] }} onCancel=${() => setAdding(false)}
         onSave=${async e => { await save('exercises', e); setAdding(false); }} />
+    </${Sheet}>`}
+    ${peek && html`<${Sheet} title=${peek.name} onClose=${() => setPeek(null)}>
+      <div class="list">
+        <div class="li"><span class="t">Muscles<small>${muscleText(peek) || '—'}</small></span></div>
+        <div class="li"><span class="t">Equipment<small>${equipLabel(peek.equipment)}</small></span></div>
+        <div class="li"><span class="t">Logged as<small>${KINDS.find(k => k[0] === peek.kind)?.[1]}${peek.sided ? ' · L then R' : ''}</small></span></div>
+      </div>
+      <div class="actions"><button class="btn" onClick=${async () => {
+        const e = await fromLibrary(peek); setPeek(null); toast(`${e.name} added`);
+      }}>Add to my exercises</button></div>
     </${Sheet}>`}
   </div>`;
 }
@@ -84,6 +153,7 @@ export function ExerciseScreen({ id, exMap, back }) {
     <div class="nav"><button class="link" onClick=${back}>‹ Exercises</button><button class="link strong" onClick=${() => setEditing(true)}>Edit</button></div>
     <h1 class="title">${ex.name}</h1>
     <p class="sub">${KINDS.find(k => k[0] === ex.kind)?.[1]}${ex.sided ? ' · L then R' : ''}${ex.kind === 'weight' ? ` · ${ex.step || 5} lb jumps` : ''}</p>
+    ${muscleText(ex) && html`<p class="sub">${muscleText(ex)}</p>`}
     <div class="section">History</div>
     ${!byDate.length ? html`<div class="list"><div class="li"><span class="t mute">Nothing logged yet</span></div></div>`
     : html`<div class="list">${byDate.map(g => html`<div class="li">

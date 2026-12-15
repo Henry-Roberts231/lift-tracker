@@ -4,6 +4,9 @@ import { db, getPrefs, alive } from './db.js';
 import { Today } from './today.js';
 import { Welcome, SplitScreen, DayScreen } from './split.js';
 import { History, WorkoutScreen, Exercises, ExerciseScreen, You } from './screens.js';
+import { fillMissingMuscles } from './library.js';
+
+fillMissingMuscles(); // exercises saved before muscles existed
 
 const TABS = [['today', 'Today'], ['history', 'History'], ['exercises', 'Exercises'], ['you', 'You']];
 
