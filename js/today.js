@@ -15,6 +15,7 @@ export function Today({ prefs, template, workouts, exercises, exMap, gyms, go })
   const [selKey, setSelKey] = useState(null);
   const [drag, setDrag] = useState(null);
   const [sheet, setSheet] = useState(null);
+  const [settle, setSettle] = useState(null); // { key, date } of a chip that just moved, so it eases in
 
   const ws = weekStartOf(sel, prefs.weekStart);
   const dates = Array.from({ length: 7 }, (_, i) => addDays(ws, i));
@@ -29,6 +30,8 @@ export function Today({ prefs, template, workouts, exercises, exMap, gyms, go })
   async function doMove(en, date) {
     const from = en.date;
     const name = en.name;
+    setSettle({ key: keyOf(en), date });
+    setTimeout(() => setSettle(null), 600);
     if (en.dayId) await moveDay(template, ws, en.dayId, date);
     else await moveWorkout(workouts.find(w => w.id === en.workoutId), date);
     setSel(date); setSelKey(keyOf(en));
@@ -64,7 +67,10 @@ export function Today({ prefs, template, workouts, exercises, exMap, gyms, go })
     el.addEventListener('pointercancel', up);
   }
 
-  const chip = en => html`<span key=${keyOf(en)} class=${'chip ' + (en.status === 'done' ? 'done' : en.status === 'skipped' ? 'skipped' : '')}
+  const chipClass = en => 'chip ' + (en.status === 'done' ? 'done' : en.status === 'skipped' ? 'skipped' : '')
+    + (drag && keyOf(drag.en) === keyOf(en) ? ' lifted' : '')
+    + (settle && settle.key === keyOf(en) && settle.date === en.date ? ' settle' : '');
+  const chip = en => html`<span key=${keyOf(en)} class=${chipClass(en)}
     role="button" aria-label=${`${en.name}, drag to move`} onPointerDown=${e => chipDown(e, en)} onClick=${e => e.stopPropagation()}>${en.name}</span>`;
 
   // ── selected day ──
@@ -117,6 +123,7 @@ export function Today({ prefs, template, workouts, exercises, exMap, gyms, go })
       ${unscheduled.map(chip)}</div>`}
     ${!workouts.length && template.days.length > 0 && html`<p class="hint">Drag a day to move it</p>`}
 
+    <div class="day-in" key=${sel}>
     ${!template.days.length ? html`<div class="empty-state">
         <h2>Your week is empty</h2><p>Add the days you train and what you do on each.</p>
         <div class="actions"><button class="btn" onClick=${() => go({ type: 'split' })}>Set up my split</button></div>
@@ -140,6 +147,7 @@ export function Today({ prefs, template, workouts, exercises, exMap, gyms, go })
               <div class="actions"><button class="btn alt" onClick=${() => skip(false)}>Unskip</button></div>`
           : html`<${WorkoutView} key=${keyOf(entry) + ws} w=${w} ensure=${ensure} exMap=${exMap} exercises=${exercises} gyms=${gyms} />`}
       `}
+    </div>
 
     ${drag && html`<span class="chip ghost" style=${`left:${drag.x}px;top:${drag.y}px`}>${drag.en.name}</span>`}
 

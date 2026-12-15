@@ -1,5 +1,5 @@
 // The workout screen: exercise cards, set rows, and the big-number set editor.
-import { html, useState, useLive, Sheet, Keypad, Menu, toast, fmtW, fmtDate, setText } from './ui.js';
+import { html, useState, useEffect, useLive, Sheet, Keypad, Menu, Reveal, Swipe, toast, fmtW, fmtDate, setText } from './ui.js';
 import { db, save, remove, uid, alive } from './db.js';
 import { rowsFor, prefill, targetText, lastTime, localDate } from './model.js';
 
@@ -159,18 +159,10 @@ export function WorkoutView({ w, ensure, exMap, exercises, gyms }) {
         ${itemRows.map(row => {
           const s = logged.find(sameRow(row));
           const key = rowKey(row);
-          if (key === activeKey) {
-            return html`<${SetEditor} key=${key} row=${row} item=${item} ex=${ex} set=${s}
-              pre=${prefill(row, item, logged, last)} lastSet=${last.find(x => x.n === row.n && (x.side || null) === (row.side || null))}
-              onLog=${v => logSet(row, item, v)} onRemove=${() => removeRow(item, row.n)} onClose=${() => setPicked('none')} />`;
-          }
-          const pre = s || prefill(row, item, logged, last);
-          return html`<div class=${'row num' + (s ? '' : ' todo')} key=${key}>
-            <span class="i">${row.n}${row.side ? html`<small> ${row.side}</small>` : ''}</span>
-            <button class="v" style="text-align:left;min-height:48px" onClick=${() => setPicked(key)}>${rowText(pre, ex)}</button>
-            <span class="x">${s?.rir != null ? `${s.rir === 4 ? '4+' : s.rir} left` : ''}${s?.note ? ' ✎' : ''}</span>
-            <button class=${'check' + (s ? ' on' : '')} aria-label=${s ? 'Uncheck set' : 'Log set as shown'} onClick=${() => quick(row, item)}></button>
-          </div>`;
+          return html`<${SetRow} key=${key} row=${row} item=${item} ex=${ex} set=${s} open=${key === activeKey}
+            pre=${prefill(row, item, logged, last)} lastSet=${last.find(x => x.n === row.n && (x.side || null) === (row.side || null))}
+            onToggle=${() => setPicked(key === activeKey ? 'none' : key)} onQuick=${() => quick(row, item)}
+            onLog=${v => logSet(row, item, v)} onRemove=${() => removeRow(item, row.n)} />`;
         })}
         <button class="add-set" onClick=${() => addSet(item)}>+ Add set</button>
       </section>`;
@@ -204,11 +196,34 @@ function rowText(s, ex) {
 
 const RIR = [0, 1, 2, 3, 4];
 
-function SetEditor({ row, item, ex, set, pre, lastSet, onLog, onRemove, onClose }) {
+/**
+ * One set: the row, and under it the big-number editor when open.
+ * Tapping the row again closes the editor; swiping the row left reveals Remove.
+ */
+function SetRow({ row, item, ex, set, pre, lastSet, open, onToggle, onQuick, onLog, onRemove }) {
+  const [live, setLive] = useState(null); // the editor's values while it is open
+  const shown = (open && live) || set || pre;
+  const check = () => (open && live && !set ? onLog(live) : onQuick());
+  return html`<${Swipe} label="Remove" disabled=${open} onAction=${onRemove}>
+    <div class=${'row num' + (set ? '' : ' todo') + (open ? ' open' : '')}>
+      <span class="i">${row.n}${row.side ? html`<small> ${row.side}</small>` : ''}</span>
+      <button class="v" style="text-align:left;min-height:48px" aria-expanded=${open} onClick=${onToggle}>${rowText(shown, ex)}</button>
+      <span class="x">${set?.rir != null ? `${set.rir === 4 ? '4+' : set.rir} left` : ''}${set?.note ? ' ✎' : ''}</span>
+      <button class=${'check' + (set ? ' on' : '')} aria-label=${set ? 'Uncheck set' : open ? 'Log set' : 'Log set as shown'} onClick=${check}></button>
+    </div>
+    <${Reveal} open=${open}>
+      <${SetEditor} row=${row} ex=${ex} set=${set} pre=${pre} lastSet=${lastSet} onLive=${setLive} onLog=${onLog} onRemove=${onRemove} />
+    </${Reveal}>
+  </${Swipe}>`;
+}
+
+function SetEditor({ row, ex, set, pre, lastSet, onLive, onLog, onRemove }) {
   const init = set || pre;
   const [v, setV] = useState({ weight: init.weight, reps: init.reps, sec: init.sec, rir: set?.rir ?? null, note: set?.note || '' });
   const [kp, setKp] = useState(null);
   const [noteOpen, setNoteOpen] = useState(!!v.note);
+  useEffect(() => { onLive(v); }, [v]);
+  useEffect(() => () => onLive(null), []);
   const step = ex.step || 5;
   const put = (k, val) => setV(o => ({ ...o, [k]: val }));
   const fields = ex.kind === 'time' ? [['sec', 'sec', 1, 'Seconds']]
@@ -216,10 +231,9 @@ function SetEditor({ row, item, ex, set, pre, lastSet, onLog, onRemove, onClose 
     : [['weight', ex.kind === 'bodyweight' ? '+ lb' : 'lb', step, ex.kind === 'bodyweight' ? 'Added weight' : 'Weight'], ['reps', 'reps', 1, 'Reps']];
   const show = (k, val) => k === 'weight' && ex.kind === 'bodyweight' && !val ? 'BW' : val == null ? '—' : k === 'weight' ? fmtW(val) : val;
   const label = `Set ${row.n}${row.side ? (row.side === 'L' ? ' · Left' : ' · Right') : ''}`;
-  const right = [rowTarget(row.target), lastSet && `last ${setText(lastSet, ex.kind)}`].filter(Boolean).join(' · ');
 
   return html`<div class="editor">
-    <div class="top num"><span>${label}</span><span>${right}</span></div>
+    <div class="top num"><span>${rowTarget(row.target)}</span><span>${lastSet && `last ${setText(lastSet, ex.kind)}`}</span></div>
     <div class="nums">
       ${fields.map(([k, unit, st, name]) => html`<div class="numbox" key=${k}>
         <button class=${'big num' + (v[k] == null ? ' empty' : '')} aria-label=${`${name}: ${show(k, v[k])}. Tap to type.`}
@@ -241,9 +255,8 @@ function SetEditor({ row, item, ex, set, pre, lastSet, onLog, onRemove, onClose 
     </div>
     <div class="actions" style="margin-top:4px">
       ${!noteOpen && html`<button class="btn quiet" onClick=${() => setNoteOpen(true)}>Note</button>`}
-      <button class="btn quiet" onClick=${onRemove}>Remove set</button>
       <span class="spacer"></span>
-      <button class="btn quiet" onClick=${onClose}>Close</button>
+      <button class="btn quiet" onClick=${onRemove}>Remove set</button>
     </div>
     ${kp && html`<${Keypad} label=${kp.name} unit=${kp.unit} value=${v[kp.k]} decimals=${kp.k === 'weight'}
       onClose=${() => setKp(null)} onDone=${val => { put(kp.k, val); setKp(null); }} />`}

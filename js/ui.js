@@ -1,11 +1,14 @@
 // Shared UI pieces.
 import { h, render } from './vendor/preact.js';
-import { useState, useEffect, useRef } from './vendor/preact-hooks.js';
+import { useState, useEffect, useLayoutEffect, useRef } from './vendor/preact-hooks.js';
 import htm from './vendor/htm.js';
 import { liveQuery } from './vendor/dexie.js';
 
 export const html = htm.bind(h);
-export { h, render, useState, useEffect, useRef };
+export { h, render, useState, useEffect, useLayoutEffect, useRef };
+
+/** True when the person asked the system for less motion. */
+export const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** Re-runs a database query whenever the data it read changes. */
 export function useLive(fn, deps = [], init) {
@@ -37,19 +40,179 @@ export function setText(s, kind) {
 }
 
 // ── sheet ──
+/** Bottom sheet. Closes on backdrop tap, Escape, or a swipe down on the handle/title. */
 export function Sheet({ onClose, title, children }) {
+  const sheet = useRef(), shade = useRef(), gone = useRef(false), timer = useRef();
+  // Slide out, then tell the parent. Buttons inside that call onClose directly still close at once.
+  const dismiss = () => {
+    if (gone.current) return;
+    gone.current = true;
+    if (calm()) return onClose();
+    const el = sheet.current;
+    const sh = shade.current;
+    const y = getComputedStyle(el).transform; // where it is now, even mid slide-up
+    const o = getComputedStyle(sh).opacity;
+    el.style.animation = sh.style.animation = 'none';
+    el.style.transform = y === 'none' ? '' : y;
+    sh.style.opacity = o;
+    el.offsetHeight; // start from there
+    el.style.transition = 'transform .2s cubic-bezier(.4,0,1,1)';
+    el.style.transform = 'translateY(100%)';
+    el.style.pointerEvents = 'none';
+    sh.style.transition = 'opacity .2s ease-out';
+    sh.style.opacity = '0';
+    timer.current = setTimeout(onClose, 200);
+  };
   useEffect(() => {
-    const k = e => e.key === 'Escape' && onClose();
+    const k = e => e.key === 'Escape' && dismiss();
     addEventListener('keydown', k);
-    return () => removeEventListener('keydown', k);
+    return () => { removeEventListener('keydown', k); clearTimeout(timer.current); };
   }, []);
+
+  function grab(e) {
+    if (e.button > 0) return;
+    const el = sheet.current, y0 = e.clientY, t0 = e.timeStamp, h = el.offsetHeight;
+    let dy = 0, last = { y: y0, t: t0 }, v = 0;
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch {}
+    el.style.animation = shade.current.style.animation = 'none';
+    el.style.transition = 'none';
+    shade.current.style.transition = 'none';
+    const move = ev => {
+      dy = ev.clientY - y0;
+      const y = dy > 0 ? dy : dy / 6; // resist upward pulls
+      el.style.transform = `translateY(${y}px)`;
+      shade.current.style.opacity = String(1 - Math.max(0, dy) / h);
+      if (ev.timeStamp > last.t) { v = (ev.clientY - last.y) / (ev.timeStamp - last.t); last = { y: ev.clientY, t: ev.timeStamp }; }
+    };
+    const up = () => {
+      removeEventListener('pointermove', move);
+      removeEventListener('pointerup', up);
+      removeEventListener('pointercancel', up);
+      if (dy > h / 3 || (dy > 24 && v > 0.5)) return dismiss();
+      el.style.transition = 'transform .22s cubic-bezier(.2,.8,.2,1)';
+      el.style.transform = '';
+      shade.current.style.transition = 'opacity .22s ease-out';
+      shade.current.style.opacity = '';
+    };
+    addEventListener('pointermove', move);
+    addEventListener('pointerup', up);
+    addEventListener('pointercancel', up);
+  }
+
   return html`
-    <div class="backdrop" onClick=${onClose}></div>
-    <div class="sheet" role="dialog" aria-label=${title || 'Sheet'}>
-      <div class="grab"></div>
-      ${title && html`<h3>${title}</h3>`}
+    <div class="backdrop" ref=${shade} onClick=${dismiss}></div>
+    <div class="sheet" ref=${sheet} role="dialog" aria-label=${title || 'Sheet'}>
+      <div class="sheet-head" onPointerDown=${grab}>
+        <div class="grab"></div>
+        ${title && html`<h3>${title}</h3>`}
+      </div>
       ${children}
     </div>`;
+}
+
+/** Keeps children mounted while they expand or collapse in place (height + fade). */
+export function Reveal({ open, children }) {
+  const el = useRef();
+  const [mounted, setMounted] = useState(open);
+  const [on, setOn] = useState(open);
+  useLayoutEffect(() => {
+    if (open) {
+      setMounted(true);
+      el.current?.offsetHeight; // apply the collapsed styles first, so the change below animates
+      setOn(true);
+      return;
+    }
+    setOn(false);
+    const id = setTimeout(() => setMounted(false), 260);
+    return () => clearTimeout(id);
+  }, [open]);
+  if (!mounted && !open) return null;
+  return html`<div class=${'reveal' + (on ? ' on' : '')} ref=${el}><div>${children}</div></div>`;
+}
+
+/**
+ * Swipe left to reveal one action button behind the content (like iOS rows).
+ * The same action must also be reachable some other way: this is a shortcut.
+ */
+export function Swipe({ label, onAction, disabled, children }) {
+  const wrap = useRef(), fg = useRef(), st = useRef({ x: 0, eat: false });
+  const [open, setOpen] = useState(false);
+  const W = 92;
+  const slide = (x, animate) => {
+    const el = fg.current;
+    if (!el) return; // the row went away
+    el.style.transition = animate ? '' : 'none';
+    el.style.transform = x ? `translateX(${x}px)` : '';
+    st.current.x = x;
+  };
+  const close = () => { slide(0, true); setOpen(false); };
+
+  // Any touch outside the row closes it, as on iOS.
+  useEffect(() => {
+    if (!open) return;
+    const out = e => { if (!wrap.current?.contains(e.target)) close(); };
+    addEventListener('pointerdown', out, true);
+    return () => removeEventListener('pointerdown', out, true);
+  }, [open]);
+  useEffect(() => { if (disabled && st.current.x) close(); }, [disabled]);
+
+  function down(e) {
+    if (e.button > 0) return;
+    const s = st.current;
+    s.eat = false;
+    if (s.x && !e.target.closest('.swipe-act')) s.eat = true; // a tap on an open row just closes it
+    if (disabled) return;
+    const x0 = e.clientX, y0 = e.clientY, base = s.x;
+    let mode = null;
+    const move = ev => {
+      const dx = ev.clientX - x0, dy = ev.clientY - y0;
+      if (!mode) {
+        if (Math.hypot(dx, dy) < 10) return;
+        mode = Math.abs(dx) > Math.abs(dy) * 1.2 ? 'h' : 'v';
+      }
+      if (mode !== 'h') return;
+      let x = Math.min(0, base + dx);
+      if (x < -W) x = -W + (x + W) / 4;
+      slide(x, false);
+    };
+    const up = () => {
+      removeEventListener('pointermove', move);
+      removeEventListener('pointerup', up);
+      removeEventListener('pointercancel', up);
+      if (mode === 'h') {
+        s.eat = true;
+        const keep = s.x < -W / 2;
+        slide(keep ? -W : 0, true);
+        setOpen(keep);
+      } else if (s.eat) close();
+    };
+    addEventListener('pointermove', move);
+    addEventListener('pointerup', up);
+    addEventListener('pointercancel', up);
+  }
+
+  function act() {
+    const el = wrap.current;
+    const done = async () => {
+      await onAction();
+      // Let the list re-render with its new rows before showing this one again.
+      setTimeout(() => { el.style.cssText = ''; slide(0, false); setOpen(false); }, 60);
+    };
+    if (calm()) return done();
+    el.style.height = el.offsetHeight + 'px';
+    el.offsetHeight; // commit the start height
+    el.style.transition = 'height .2s ease-out, opacity .15s ease-out';
+    el.style.height = '0px';
+    el.style.opacity = '0';
+    setTimeout(done, 200);
+  }
+
+  return html`<div class="swipe" ref=${wrap}
+      onPointerDown=${down}
+      onClickCapture=${e => { if (st.current.eat && !e.target.closest('.swipe-act')) { e.stopPropagation(); e.preventDefault(); st.current.eat = false; } }}>
+    <button class="swipe-act" tabindex="-1" aria-hidden=${open ? null : 'true'} onClick=${act}>${label}</button>
+    <div class="swipe-fg" ref=${fg}>${children}</div>
+  </div>`;
 }
 
 /** Number pad for exact values (147.5, 225…). The first key press replaces the old value. */
@@ -100,14 +263,16 @@ let showToast = () => {};
 export function toast(text, undo) { showToast({ text, undo, key: Date.now() }); }
 export function Toaster() {
   const [t, setT] = useState(null);
-  showToast = setT;
+  const [leaving, setLeaving] = useState(false);
+  showToast = x => { setLeaving(false); setT(x); };
   useEffect(() => {
     if (!t) return;
-    const id = setTimeout(() => setT(null), 6000);
-    return () => clearTimeout(id);
+    const a = setTimeout(() => setLeaving(true), 6000);
+    const b = setTimeout(() => setT(null), 6200);
+    return () => { clearTimeout(a); clearTimeout(b); };
   }, [t?.key]);
   if (!t) return null;
-  return html`<div class="toast" role="status">${t.text}
+  return html`<div class=${'toast' + (leaving ? ' out' : '')} key=${t.key} role="status">${t.text}
     ${t.undo && html`<button onClick=${() => { t.undo(); setT(null); }}>Undo</button>`}</div>`;
 }
 
