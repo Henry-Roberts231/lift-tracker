@@ -1,0 +1,313 @@
+// The workout screen: exercise cards, set rows, and the big-number set editor.
+import { html, useState, useLive, Sheet, Keypad, Menu, toast, fmtW, fmtDate, setText } from './ui.js';
+import { db, save, remove, uid, alive } from './db.js';
+import { rowsFor, prefill, targetText, lastTime, localDate } from './model.js';
+
+const rowKey = r => `${r.itemId}:${r.n}:${r.side || ''}`;
+const sameRow = r => s => s.itemId === r.itemId && s.n === r.n && (s.side || null) === (r.side || null);
+
+export const KINDS = [
+  ['weight', 'Weight × reps'], ['bodyweight', 'Bodyweight'], ['time', 'Timed hold'], ['reps', 'Reps only'],
+];
+
+export function defaultTargets(kind) {
+  const t = kind === 'time' ? { sec: 30 } : kind === 'reps' ? { min: 5, max: 5 }
+    : kind === 'bodyweight' ? { amrap: true } : { min: 8, max: 12 };
+  return [t, { ...t }, { ...t }];
+}
+
+function lastSummary(last, ex) {
+  const s = last.filter(x => !x.side || x.side === 'L');
+  if (!s.length) return '';
+  if (ex.kind === 'weight' && s.every(x => x.weight === s[0].weight)) return `last ${fmtW(s[0].weight)} × ${s.map(x => x.reps ?? '—').join(', ')}`;
+  return 'last ' + s.map(x => setText(x, ex.kind)).join(', ');
+}
+
+function rowTarget(t) {
+  if (!t) return '';
+  if (t.amrap) return 'max reps';
+  if (t.sec != null) return `${t.sec} sec`;
+  return t.min === t.max ? `${t.min} reps` : `${t.min}–${t.max} reps`;
+}
+
+/**
+ * w:      stored workout, or a preview (id = null) that is saved on the first change
+ * ensure: () => Promise<stored workout>
+ */
+export function WorkoutView({ w, ensure, exMap, exercises, gyms }) {
+  const logged = useLive(() => w.id
+    ? db.sets.where('workoutId').equals(w.id).toArray().then(r => r.filter(alive)) : Promise.resolve([]), [w.id], []);
+  const exKey = w.items.map(i => i.exerciseId).join(',');
+  const lasts = useLive(async () => {
+    const out = {};
+    for (const id of new Set(w.items.map(i => i.exerciseId))) out[id] = await lastTime(id, w.date || localDate());
+    return out;
+  }, [exKey, w.date], {});
+  const [picked, setPicked] = useState(null);
+  const [sheet, setSheet] = useState(null);
+
+  const rows = w.items.flatMap(it => rowsFor(it, exMap[it.exerciseId], logged).map(r => ({ ...r, itemId: it.id })));
+  const firstOpen = w.status === 'done' ? null : rows.find(r => !logged.find(sameRow(r)));
+  const activeKey = picked || (firstOpen && rowKey(firstOpen));
+
+  const current = async () => (w.id ? db.workouts.get(w.id) : ensure());
+  async function updateW(fn) {
+    const cur = await current();
+    return save('workouts', fn(structuredClone(cur)));
+  }
+
+  async function logSet(row, item, vals) {
+    let cur = await current();
+    if (cur.status === 'planned' || cur.status === 'skipped') {
+      cur = await save('workouts', {
+        ...cur, status: 'active', startedAt: Date.now(), date: cur.date || localDate(), gym: cur.gym || gyms[0] || '',
+      });
+    }
+    const existing = logged.find(sameRow(row));
+    await save('sets', {
+      ...(existing || {}), workoutId: cur.id, itemId: item.id, exerciseId: item.exerciseId,
+      date: cur.date, n: row.n, side: row.side || null, ...vals,
+    });
+    setPicked(null);
+  }
+
+  function quick(row, item) {
+    const s = logged.find(sameRow(row));
+    if (s) {
+      remove('sets', s.id);
+      toast(`Set ${row.n}${row.side ? ' ' + row.side : ''} unchecked`, () => save('sets', { ...s, deleted: 0 }));
+      return;
+    }
+    const ex = exMap[item.exerciseId];
+    const pre = prefill(row, item, logged, lasts[item.exerciseId] || []);
+    // Nothing sensible to pre-fill → open the editor instead of logging blanks.
+    const missing = ex.kind === 'time' ? pre.sec == null
+      : pre.reps == null || (ex.kind === 'weight' && pre.weight == null);
+    if (missing) { setPicked(rowKey(row)); return; }
+    logSet(row, item, { weight: pre.weight, reps: pre.reps, sec: pre.sec, rir: null, note: '' });
+  }
+
+  async function removeRow(item, n) {
+    const mine = logged.filter(s => s.itemId === item.id);
+    await updateW(c => {
+      const it = c.items.find(i => i.id === item.id);
+      if (n <= it.targets.length) it.targets.splice(n - 1, 1);
+      it.minSets = Math.min(it.minSets ?? it.targets.length, it.targets.length);
+      return c;
+    });
+    for (const s of mine.filter(s => s.n === n)) await remove('sets', s.id);
+    for (const s of mine.filter(s => s.n > n)) await save('sets', { ...s, n: s.n - 1 });
+    setPicked(null);
+  }
+
+  const addSet = item => updateW(c => {
+    const it = c.items.find(i => i.id === item.id);
+    const t = it.targets[it.targets.length - 1] || defaultTargets(exMap[it.exerciseId]?.kind)[0];
+    it.targets.push({ ...t });
+    return c;
+  });
+
+  async function removeItem(item) {
+    const idx = w.items.findIndex(i => i.id === item.id);
+    const mine = logged.filter(s => s.itemId === item.id);
+    await updateW(c => ({ ...c, items: c.items.filter(i => i.id !== item.id) }));
+    for (const s of mine) await remove('sets', s.id);
+    toast(`Removed ${exMap[item.exerciseId]?.name}`, async () => {
+      await updateW(c => { c.items.splice(idx, 0, item); return c; });
+      for (const s of mine) await save('sets', { ...s, deleted: 0 });
+    });
+  }
+
+  async function swap(item, exId) {
+    await updateW(c => { c.items.find(i => i.id === item.id).exerciseId = exId; return c; });
+    for (const s of logged.filter(s => s.itemId === item.id)) await save('sets', { ...s, exerciseId: exId });
+  }
+
+  const addItem = exId => updateW(c => {
+    c.items.push({
+      id: uid(), slotId: null, exerciseId: exId, options: [exId],
+      targets: defaultTargets(exMap[exId]?.kind), minSets: 3, rir: null, note: '',
+    });
+    return c;
+  });
+
+  const finish = () => updateW(c => ({ ...c, status: 'done', finishedAt: Date.now() }));
+
+  const doneSets = logged.length;
+  const mins = w.startedAt ? Math.round(((w.finishedAt || Date.now()) - w.startedAt) / 60000) : 0;
+
+  return html`
+    <div class="meta">
+      ${w.date && html`<span class="pill ghost">${fmtDate(w.date)}</span>`}
+      <button class=${'pill' + (w.gym ? '' : ' ghost')} onClick=${() => setSheet({ type: 'gym' })}>${w.gym || 'Add gym'}</button>
+      <span class="spacer"></span>
+      ${w.status === 'done' && html`<span class="mute small">Done${mins ? ` · ${mins} min` : ''}</span>`}
+    </div>
+
+    ${!w.items.length && html`<div class="empty-state"><h2>No exercises yet</h2><p>Add one to start logging.</p></div>`}
+
+    ${w.items.map(item => {
+      const ex = exMap[item.exerciseId] || { name: 'Unknown exercise', kind: 'weight' };
+      const last = lasts[item.exerciseId] || [];
+      const itemRows = rows.filter(r => r.itemId === item.id);
+      const sub = [targetText(item), ex.sided && 'L then R', lastSummary(last, ex)].filter(Boolean).join(' · ');
+      return html`<section class="card" key=${item.id}>
+        <div class="card-head">
+          <button class="name" style="flex:1" onClick=${() => setSheet({ type: 'swap', item })}>${ex.name}<small class="num">${sub}</small></button>
+          <button class="more" aria-label="Exercise options" onClick=${() => setSheet({ type: 'item', item })}>•••</button>
+        </div>
+        ${itemRows.map(row => {
+          const s = logged.find(sameRow(row));
+          const key = rowKey(row);
+          if (key === activeKey) {
+            return html`<${SetEditor} key=${key} row=${row} item=${item} ex=${ex} set=${s}
+              pre=${prefill(row, item, logged, last)} lastSet=${last.find(x => x.n === row.n && (x.side || null) === (row.side || null))}
+              onLog=${v => logSet(row, item, v)} onRemove=${() => removeRow(item, row.n)} onClose=${() => setPicked('none')} />`;
+          }
+          const pre = s || prefill(row, item, logged, last);
+          return html`<div class=${'row num' + (s ? '' : ' todo')} key=${key}>
+            <span class="i">${row.n}${row.side ? html`<small> ${row.side}</small>` : ''}</span>
+            <button class="v" style="text-align:left;min-height:48px" onClick=${() => setPicked(key)}>${rowText(pre, ex)}</button>
+            <span class="x">${s?.rir != null ? `${s.rir === 4 ? '4+' : s.rir} left` : ''}${s?.note ? ' ✎' : ''}</span>
+            <button class=${'check' + (s ? ' on' : '')} aria-label=${s ? 'Uncheck set' : 'Log set as shown'} onClick=${() => quick(row, item)}></button>
+          </div>`;
+        })}
+        <button class="add-set" onClick=${() => addSet(item)}>+ Add set</button>
+      </section>`;
+    })}
+
+    <div class="actions"><button class="btn alt" onClick=${() => setSheet({ type: 'add' })}>+ Add exercise</button></div>
+    ${w.status === 'active' && html`<div class="actions"><button class="btn" onClick=${finish}>Finish workout · ${doneSets} sets</button></div>`}
+
+    ${sheet?.type === 'gym' && html`<${GymSheet} value=${w.gym} gyms=${gyms} onClose=${() => setSheet(null)}
+      onPick=${g => { setSheet(null); updateW(c => ({ ...c, gym: g })); }} />`}
+    ${sheet?.type === 'swap' && html`<${ExercisePicker} title="Swap exercise" exercises=${exercises}
+      exclude=${sheet.item.exerciseId} first=${sheet.item.options.filter(id => id !== sheet.item.exerciseId)} firstLabel="Options for this slot"
+      onClose=${() => setSheet(null)} onPick=${id => { setSheet(null); swap(sheet.item, id); }} />`}
+    ${sheet?.type === 'add' && html`<${ExercisePicker} title="Add exercise" exercises=${exercises}
+      onClose=${() => setSheet(null)} onPick=${id => { setSheet(null); addItem(id); }} />`}
+    ${sheet?.type === 'item' && html`<${Menu} title=${exMap[sheet.item.exerciseId]?.name} onClose=${() => setSheet(null)} items=${[
+      { label: 'Swap exercise', hint: 'For this workout only', onClick: () => setSheet({ type: 'swap', item: sheet.item }) },
+      { label: 'Add a set', onClick: () => addSet(sheet.item) },
+      { label: 'Remove from this workout', hint: 'Your split stays the same', onClick: () => removeItem(sheet.item) },
+    ]} />`}
+  `;
+}
+
+function rowText(s, ex) {
+  const k = ex.kind;
+  if (k === 'time') return html`<b>${s.sec ?? '—'}</b> <em>sec</em>`;
+  if (k === 'reps') return html`<b>${s.reps ?? '—'}</b> <em>reps</em>`;
+  if (k === 'bodyweight') return html`${s.weight ? html`<em>+</em><b>${fmtW(s.weight)}</b>` : html`<b>BW</b>`} × <b>${s.reps ?? '—'}</b>`;
+  return html`<b>${fmtW(s.weight)}</b> <em>lb</em> × <b>${s.reps ?? '—'}</b>`;
+}
+
+const RIR = [0, 1, 2, 3, 4];
+
+function SetEditor({ row, item, ex, set, pre, lastSet, onLog, onRemove, onClose }) {
+  const init = set || pre;
+  const [v, setV] = useState({ weight: init.weight, reps: init.reps, sec: init.sec, rir: set?.rir ?? null, note: set?.note || '' });
+  const [kp, setKp] = useState(null);
+  const [noteOpen, setNoteOpen] = useState(!!v.note);
+  const step = ex.step || 5;
+  const put = (k, val) => setV(o => ({ ...o, [k]: val }));
+  const fields = ex.kind === 'time' ? [['sec', 'sec', 1, 'Seconds']]
+    : ex.kind === 'reps' ? [['reps', 'reps', 1, 'Reps']]
+    : [['weight', ex.kind === 'bodyweight' ? '+ lb' : 'lb', step, ex.kind === 'bodyweight' ? 'Added weight' : 'Weight'], ['reps', 'reps', 1, 'Reps']];
+  const show = (k, val) => k === 'weight' && ex.kind === 'bodyweight' && !val ? 'BW' : val == null ? '—' : k === 'weight' ? fmtW(val) : val;
+  const label = `Set ${row.n}${row.side ? (row.side === 'L' ? ' · Left' : ' · Right') : ''}`;
+  const right = [rowTarget(row.target), lastSet && `last ${setText(lastSet, ex.kind)}`].filter(Boolean).join(' · ');
+
+  return html`<div class="editor">
+    <div class="top num"><span>${label}</span><span>${right}</span></div>
+    <div class="nums">
+      ${fields.map(([k, unit, st, name]) => html`<div class="numbox" key=${k}>
+        <button class=${'big num' + (v[k] == null ? ' empty' : '')} aria-label=${`${name}: ${show(k, v[k])}. Tap to type.`}
+          onClick=${() => setKp({ k, unit, name })}>${show(k, v[k])}<small>${unit}</small></button>
+        <div class="pm">
+          <button aria-label=${`Less ${name}`} onClick=${() => put(k, Math.max(0, +((v[k] ?? 0) - st).toFixed(2)))}>−</button>
+          <button aria-label=${`More ${name}`} onClick=${() => put(k, +((v[k] ?? 0) + st).toFixed(2))}>+</button>
+        </div>
+      </div>`)}
+    </div>
+    ${(ex.kind === 'weight' || ex.kind === 'bodyweight') && html`<div class="seg">
+      <span>Reps left</span>
+      ${RIR.map(r => html`<button class=${v.rir === r ? 'on' : ''} aria-pressed=${v.rir === r}
+        onClick=${() => put('rir', v.rir === r ? null : r)}>${r === 4 ? '4+' : r}</button>`)}
+    </div>`}
+    ${noteOpen && html`<textarea class="note-in" rows="2" placeholder="Note" value=${v.note} onInput=${e => put('note', e.target.value)}></textarea>`}
+    <div class="actions">
+      <button class="btn" onClick=${() => onLog(v)}>${set ? 'Save' : `Log ${label.toLowerCase().replace(' · ', ' ')}`}</button>
+    </div>
+    <div class="actions" style="margin-top:4px">
+      ${!noteOpen && html`<button class="btn quiet" onClick=${() => setNoteOpen(true)}>Note</button>`}
+      <button class="btn quiet" onClick=${onRemove}>Remove set</button>
+      <span class="spacer"></span>
+      <button class="btn quiet" onClick=${onClose}>Close</button>
+    </div>
+    ${kp && html`<${Keypad} label=${kp.name} unit=${kp.unit} value=${v[kp.k]} decimals=${kp.k === 'weight'}
+      onClose=${() => setKp(null)} onDone=${val => { put(kp.k, val); setKp(null); }} />`}
+  </div>`;
+}
+
+function GymSheet({ value, gyms, onPick, onClose }) {
+  const [q, setQ] = useState(value || '');
+  return html`<${Sheet} title="Gym" onClose=${onClose}>
+    <input placeholder="Type a gym name" value=${q} onInput=${e => setQ(e.target.value)}
+      onKeyDown=${e => e.key === 'Enter' && onPick(q.trim())} />
+    ${gyms.length > 0 && html`<div class="section">Recent</div>
+      <div class="list">${gyms.map(g => html`<button class=${'li' + (g === value ? ' on' : '')} onClick=${() => onPick(g)}><span class="t">${g}</span></button>`)}</div>`}
+    <div class="actions">
+      ${value && html`<button class="btn alt" onClick=${() => onPick('')}>Clear</button>`}
+      <button class="btn" onClick=${() => onPick(q.trim())}>Done</button>
+    </div>
+  </${Sheet}>`;
+}
+
+export function ExercisePicker({ title, exercises, first = [], firstLabel, exclude, onPick, onClose }) {
+  const [q, setQ] = useState('');
+  const [creating, setCreating] = useState(false);
+  const ql = q.trim().toLowerCase();
+  const top = first.map(id => exercises.find(e => e.id === id)).filter(Boolean);
+  const rest = exercises.filter(e => e.id !== exclude && !first.includes(e.id) && e.name.toLowerCase().includes(ql))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const exact = exercises.some(e => e.name.toLowerCase() === ql);
+  if (creating) {
+    return html`<${Sheet} title="New exercise" onClose=${onClose}>
+      <${ExerciseForm} initial=${{ name: q.trim() }} onCancel=${() => setCreating(false)}
+        onSave=${async e => onPick((await save('exercises', e)).id)} />
+    </${Sheet}>`;
+  }
+  return html`<${Sheet} title=${title} onClose=${onClose}>
+    <input placeholder="Search exercises" value=${q} onInput=${e => setQ(e.target.value)} />
+    ${!ql && top.length > 0 && html`<div class="section">${firstLabel}</div>
+      <div class="list">${top.map(e => html`<button class="li" onClick=${() => onPick(e.id)}><span class="t">${e.name}</span></button>`)}</div>`}
+    ${ql && !exact && html`<div class="list" style="margin-top:12px"><button class="li" onClick=${() => setCreating(true)}>
+      <span class="t">Create “${q.trim()}”<small>New exercise</small></span></button></div>`}
+    <div class="section">${ql ? 'Matches' : 'All exercises'}</div>
+    <div class="list">
+      ${rest.map(e => html`<button class="li" key=${e.id} onClick=${() => onPick(e.id)}><span class="t">${e.name}</span></button>`)}
+      ${!rest.length && html`<div class="li"><span class="t mute">No matches</span></div>`}
+    </div>
+  </${Sheet}>`;
+}
+
+export function ExerciseForm({ initial, onSave, onCancel }) {
+  const [e, setE] = useState({ kind: 'weight', sided: false, step: 5, equipment: '', primary: [], secondary: [], source: 'custom', libraryId: null, ...initial });
+  const put = (k, v) => setE(o => ({ ...o, [k]: v }));
+  return html`
+    <div class="field"><label>Name</label><input value=${e.name} onInput=${x => put('name', x.target.value)} placeholder="e.g. Hack squat" /></div>
+    <div class="field"><label>How it's logged</label>
+      <div class="opts">${KINDS.map(([k, l]) => html`<button class=${'opt' + (e.kind === k ? ' on' : '')} onClick=${() => put('kind', k)}>${l}</button>`)}</div></div>
+    <div class="field"><label>Sides</label>
+      <div class="opts">
+        <button class=${'opt' + (!e.sided ? ' on' : '')} onClick=${() => put('sided', false)}>Both at once</button>
+        <button class=${'opt' + (e.sided ? ' on' : '')} onClick=${() => put('sided', true)}>One side at a time (L then R)</button>
+      </div></div>
+    ${e.kind === 'weight' && html`<div class="field"><label>Smallest weight jump</label>
+      <div class="opts">${[2.5, 5, 10].map(s => html`<button class=${'opt' + (e.step === s ? ' on' : '')} onClick=${() => put('step', s)}>${s} lb</button>`)}</div></div>`}
+    <div class="actions">
+      <button class="btn alt" onClick=${onCancel}>Cancel</button>
+      <button class="btn" disabled=${!e.name?.trim()} onClick=${() => onSave({ ...e, name: e.name.trim() })}>Save</button>
+    </div>`;
+}

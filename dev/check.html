@@ -1,0 +1,101 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Data model check</title>
+<style>body{font:14px ui-monospace,monospace;background:#111;color:#ddd;padding:20px}.ok{color:#6c6}.bad{color:#f66}</style>
+<pre id="out"></pre>
+<script>window.LIFT_DB = "lift-tracker-test";</script>
+<script type="module">
+import { db, save, saveMany, remove, all, getPrefs, setPrefs } from '../js/db.js';
+import * as m from '../js/model.js';
+import { buildFallBlock } from '../js/seed/fall-block.js';
+
+const out = document.getElementById('out');
+let pass = 0, fail = 0;
+const log = (ok, msg) => { out.innerHTML += `<span class="${ok ? 'ok' : 'bad'}">${ok ? 'PASS' : 'FAIL'}</span> ${msg}\n`; ok ? pass++ : fail++; };
+const eq = (a, b, msg) => log(JSON.stringify(a) === JSON.stringify(b), `${msg}${JSON.stringify(a) === JSON.stringify(b) ? '' : `  got ${JSON.stringify(a)} want ${JSON.stringify(b)}`}`);
+
+try {
+  await db.delete(); await db.open();
+
+  // dates
+  eq(m.weekStartOf('2026-12-17', 1), '2026-12-14', 'week (Mon start) of Thu 12/17');
+  eq(m.weekStartOf('2026-12-17', 0), '2026-12-13', 'week (Sun start) of Thu 12/17');
+  eq(m.weekStartOf('2026-12-14', 3), '2026-12-09', 'week (Wed start) of Mon 12/14');
+  eq(m.dateForWeekday('2026-12-09', 5), '2026-12-11', 'Fri in a Wed-start week');
+  eq(m.addDays('2026-12-31', 1), '2027-01-01', 'year rollover');
+
+  // seed
+  const { exercises, template } = buildFallBlock();
+  await saveMany('exercises', exercises);
+  await save('templates', template);
+  await setPrefs({ activeTemplateId: template.id });
+  eq((await all('exercises')).length, exercises.length, `${exercises.length} exercises stored`);
+  eq(template.days.map(d => d.name), ['Upper', 'Lower A', 'Push', 'Pull', 'Lower B'], 'five days');
+  eq(template.days.map(d => d.slots.length), [9, 7, 7, 8, 7], 'slot counts per day');
+  const bench = template.days[2].slots[0];
+  eq(bench.targets, [{ min: 8, max: 8 }, { min: 6, max: 6 }, { min: 4, max: 6 }], 'bench per-set targets');
+  eq([template.days[0].slots[3].targets.length, template.days[0].slots[3].minSets], [3, 2], '"2–3 sets" → prefill 3, min 2');
+  const byName = Object.fromEntries(exercises.map(e => [e.name, e]));
+  eq(template.days[0].slots[1].options[0] === template.days[3].slots[1].options[0], true, 'Mon pull-ups and Thu weighted pull-ups share one exercise');
+  eq(template.days[3].slots[1].options.length, 2, 'Thu pull-up / lat pulldown is an "or" slot');
+  eq(byName['Single-arm preacher curl'].sided, true, 'single-arm preacher is sided');
+  eq((await getPrefs()).activeTemplateId, template.id, 'prefs saved');
+
+  // week schedule, no records yet
+  const ws = '2026-12-14';
+  let sched = m.weekSchedule(template, await all('workouts'), ws);
+  eq(sched.map(s => [s.name, s.date, s.status]), [
+    ['Upper', '2026-12-14', 'planned'], ['Lower A', '2026-12-15', 'planned'], ['Push', '2026-12-16', 'planned'],
+    ['Pull', '2026-12-17', 'planned'], ['Lower B', '2026-12-18', 'planned'],
+  ], 'derived week, nothing stored');
+  eq((await all('workouts')).length, 0, 'deriving the week writes nothing');
+
+  // move Lower B to Saturday, skip Push
+  const lowerB = template.days[4].id, push = template.days[2].id;
+  await m.moveDay(template, ws, lowerB, '2026-12-19');
+  await m.setSkipped(template, ws, push, true);
+  sched = m.weekSchedule(template, await all('workouts'), ws);
+  eq(sched.find(s => s.dayId === lowerB).date, '2026-12-19', 'Lower B dragged to Sat');
+  eq(sched.find(s => s.dayId === push).status, 'skipped', 'Push skipped');
+  eq(m.weekSchedule(template, await all('workouts'), '2026-12-21').find(s => s.dayId === lowerB).date, '2026-12-25', 'next week is untouched (Fri)');
+
+  // start Upper, swap an exercise and delete one, template unchanged
+  const upper = template.days[0];
+  let w = await m.materialize(template, ws, upper.id);
+  w.items[2].exerciseId = w.items[2].options[1];      // cable row → chest-supported row
+  w.items.splice(8, 1);                               // drop rear delt fly
+  w = await save('workouts', { ...w, status: 'active', gym: 'PF', startedAt: Date.now() });
+  const t2 = await db.templates.get(template.id);
+  eq([t2.days[0].slots.length, t2.days[0].slots[2].options[0]], [9, upper.slots[2].options[0]], 'mid-workout edits leave the template alone');
+  eq((await m.materialize(template, ws, upper.id)).id, w.id, 'materialize returns the same workout');
+
+  // log sets, including a sided exercise
+  const inc = byName['Incline DB press'].id, curl = byName['Single-arm cable curl'].id;
+  await saveMany('sets', [
+    { workoutId: w.id, itemId: w.items[0].id, exerciseId: inc, date: ws, n: 1, side: null, weight: 70, reps: 9, rir: 1 },
+    { workoutId: w.id, itemId: w.items[0].id, exerciseId: inc, date: ws, n: 2, side: null, weight: 70, reps: 7, rir: 0 },
+    { workoutId: w.id, itemId: w.items[5].id, exerciseId: curl, date: ws, n: 1, side: 'L', weight: 50, reps: 7, rir: 0 },
+    { workoutId: w.id, itemId: w.items[5].id, exerciseId: curl, date: ws, n: 1, side: 'R', weight: 50, reps: 7, rir: 1 },
+  ]);
+  const last = await m.lastTime(inc, '2026-12-21');
+  eq(last.map(s => `${s.weight}x${s.reps}`), ['70x9', '70x7'], 'last time for incline');
+  eq((await m.lastTime(curl, '2026-12-21')).map(s => s.side), ['L', 'R'], 'L then R');
+  eq((await m.lastTime(inc, '2026-12-14')).length, 0, 'nothing before the first session');
+
+  // soft delete
+  await remove('sets', last[1].id);
+  eq((await m.setsFor(inc)).length, 1, 'deleted set hidden');
+  eq((await db.sets.get(last[1].id)).deleted, 1, 'deleted set kept as a tombstone for sync');
+  const rec = await db.sets.get(last[0].id);
+  eq([typeof rec.id, typeof rec.createdAt, typeof rec.updatedAt, rec.deleted], ['string', 'number', 'number', 0], 'sync fields present');
+
+  // extra unplanned workout
+  await save('workouts', { weekStart: ws, dayId: null, name: 'Arms', date: '2026-12-16', status: 'done', items: [] });
+  sched = m.weekSchedule(template, await all('workouts'), ws);
+  eq(sched.map(s => s.name), ['Upper', 'Lower A', 'Push', 'Arms', 'Pull', 'Lower B'], 'extra workout slots into the week by date');
+} catch (e) {
+  log(false, 'threw: ' + e.stack);
+}
+out.innerHTML += `\n${pass} passed, ${fail} failed`;
+document.title = fail ? 'FAIL' : 'PASS';
+</script>
