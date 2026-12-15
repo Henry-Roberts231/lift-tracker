@@ -7,6 +7,7 @@ import { MUSCLES, MUSCLE_LABEL, weeklyVolume, flag } from './muscles.js';
 import { useLibrary, fromLibrary, matches, EQUIPMENT } from './library.js';
 import { trendFor } from './progress.js';
 import { TrendChart } from './chart.js';
+import { BackupButton, RestoreButton } from './backup.js';
 
 const half = x => (x < 1 && x > 0 ? '½' : Number.isInteger(x) ? String(x) : `${Math.floor(x)}½`);
 
@@ -192,13 +193,15 @@ export function You({ prefs, go }) {
     </div>
     <div class="section">Data</div>
     <div class="list">
+      <${BackupButton} prefs=${prefs} />
+      <${RestoreButton}><span class="t">Restore from a backup<small>Adds what's missing; nothing is deleted</small></span><span class="chev"></span></${RestoreButton}>
       <button class="li" onClick=${() => go({ type: 'import' })}><span class="t">Import from notes<small>Paste workouts from the Notes app</small></span><span class="chev"></span></button>
     </div>
     <div class="section">Week starts on</div>
     <div class="wkd" style="grid-template-columns:repeat(7,minmax(0,1fr))">
       ${order.map(d => html`<button class=${prefs.weekStart === d ? 'on' : ''} onClick=${() => setPrefs({ weekStart: d })}>${WD[d]}</button>`)}
     </div>
-    <p class="hint" style="margin-top:28px">Your data stays on this phone.</p>
+    <p class="hint" style="margin-top:28px">Your data lives only on this phone. Back up to Files or iCloud Drive now and then, and before switching phones.</p>
   </div>`;
 }
 

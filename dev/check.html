@@ -203,6 +203,29 @@ Squat - 225 x 5 x3`;
   eq([NP.nameKey('Rdls'), NP.nameKey('RDL'), NP.nameKey('Romanian deadlift')], ['deadlift romanian', 'deadlift romanian', 'deadlift romanian'], 'name spellings match');
   eq([NP.nameKey('Single arm tricep press down'), NP.nameKey('Single-arm pressdown')], ['pressdown single', 'pressdown single'], 'single-arm pressdown spellings match');
   eq(NP.nameKey('Calf raises') === NP.nameKey('Seated calf raise'), false, 'calf raises is not assumed to be seated');
+  // ── backup & restore ──
+  const B = await import('../js/backup.js');
+  const snap = await B.exportData();
+  const counts = () => Promise.all(['exercises', 'templates', 'workouts', 'sets', 'bodyweights', 'settings'].map(t => db[t].count()));
+  const before = await counts();
+  const file = JSON.stringify(snap);
+  for (const t of ['exercises', 'templates', 'workouts', 'sets', 'bodyweights', 'settings']) await db[t].clear();
+  let res = await B.restore(B.readBackup(file));
+  eq([await counts(), res.updated], [before, 0], 'restore onto an empty phone brings everything back');
+  res = await B.restore(B.readBackup(file));
+  eq([res.added, res.updated], [0, 0], 'restoring the same backup twice changes nothing');
+  const ex0 = (await db.exercises.toArray())[0];
+  await db.exercises.put({ ...ex0, name: 'Renamed later', updatedAt: Date.now() + 1000 });
+  await B.restore(B.readBackup(file));
+  eq((await db.exercises.get(ex0.id)).name, 'Renamed later', 'an older backup never overwrites newer work');
+  const old = JSON.parse(file); old.tables.exercises[0] = { ...old.tables.exercises[0], name: 'Newer in backup', updatedAt: Date.now() + 5000 };
+  await B.restore(old);
+  eq((await db.exercises.get(old.tables.exercises[0].id)).name, 'Newer in backup', 'a newer copy in the backup wins');
+  const bad = t => { try { B.readBackup(t); return 'ok'; } catch (e) { return e.message; } };
+  eq([bad('hello'), bad('{"a":1}'), bad(JSON.stringify({ format: 'lift-tracker-backup', version: 9, tables: {} }))].map(m => m.split(':')[0].split('.')[0]),
+    ["This file isn't a backup", "This file isn't a Lift backup", 'This backup is from a newer version of the app'], 'non-backups and newer backups are refused with a plain reason');
+  const sm = B.summarize(snap);
+  eq(typeof sm.workouts === 'number' && sm.sets === snap.tables.sets.filter(x => !x.deleted).length, true, 'summary counts live sets only');
 } catch (e) {
   log(false, 'threw: ' + e.stack);
 }

@@ -3,6 +3,7 @@ import { html, useState, Sheet, Stepper, toast, WD } from './ui.js';
 import { db, save, saveMany, uid, setPrefs } from './db.js';
 import { targetText } from './model.js';
 import { ExercisePicker, defaultTargets } from './workout.js';
+import { RestoreButton } from './backup.js';
 import { buildFallBlock } from './seed/fall-block.js';
 
 export function Welcome({ onDone }) {
@@ -26,6 +27,9 @@ export function Welcome({ onDone }) {
       <span>5 days: Upper, Lower A, Push, Pull, Lower B. Change anything later.</span></button>
     <button class="choice" onClick=${own}><b>Build my own</b>
       <span>Start with an empty week and add your days.</span></button>
+    <div class="section">New phone?</div>
+    <${RestoreButton} className="choice"><b>Restore from a backup</b>
+      <span>Pick the backup file you saved from your old phone.</span></${RestoreButton}>
   </div>`;
 }
 

@@ -285,3 +285,8 @@ button:active{transition-duration:.05s}
 .imp-line span{color:var(--mute)}
 .imp-seg button{background:var(--raise)}
 .actions.sticky .btn:disabled{opacity:1;background:var(--key);color:var(--mute)}
+
+/* backup */
+.file-pick{position:relative;cursor:pointer}
+.file-pick input{position:absolute;inset:0;opacity:0;width:100%}
+.sheet-text{color:var(--mute);font-size:15px;line-height:1.4;margin:12px 4px 0}

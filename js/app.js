@@ -8,6 +8,7 @@ import { fillMissingMuscles } from './library.js';
 import { ImportScreen } from './import.js';
 
 fillMissingMuscles(); // exercises saved before muscles existed
+navigator.storage?.persist?.(); // ask the browser not to clear this app's data when space runs low
 
 const TABS = [['today', 'Today'], ['history', 'History'], ['exercises', 'Exercises'], ['you', 'You']];
 
