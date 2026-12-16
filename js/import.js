@@ -1,7 +1,7 @@
 // Import from notes: paste → match names → check flagged lines → review → import.
 // Nothing is saved until the last step, and the import can be undone from the toast.
 
-import { html, useState, useMemo, toast, fmtDate, setText } from './ui.js';
+import { html, useState, useMemo, toast, fmtDate, setsText, plural } from './ui.js';
 import { save, saveMany, remove, uid } from './db.js';
 import { localDate, weekStartOf, weekday } from './model.js';
 import { parseNotes, parseSets, guessKind, nameKey, nameScore, clearMatch } from './notes-parse.js';
@@ -151,10 +151,10 @@ export function ImportScreen({ prefs, template, workouts, exercises, back }) {
       <p class="sub">Copy your workout note from the Notes app and paste it here. Nothing is saved until the last step.</p>
       <textarea class="imp-text" rows="10" placeholder=${'Upper 10/13 - Gym\nIncline bench - (70x8) (70x7)\n…'} value=${text}
         onInput=${e => setRaw(e.target.value)}></textarea>
-      <label class="btn alt imp-file">Or choose a text file
+      <label class="btn quiet imp-file">Or choose a text file
         <input type="file" accept=".txt,text/plain" onChange=${async e => { const f = e.target.files[0]; if (f) setRaw(await f.text()); }} /></label>
       ${text.trim() && html`<div class="list" style="margin-top:14px">
-        <div class="li"><span class="t">${parsed.sessions.length ? `${parsed.sessions.length} workouts found` : 'No workouts found'}
+        <div class="li"><span class="t">${parsed.sessions.length ? `${plural(parsed.sessions.length, 'workout')} found` : 'No workouts found'}
           <small>${parsed.sessions.length ? `${fmtDate(first)} – ${fmtDate(last)} · ${parsed.sessions.reduce((t, s) => t + s.lines.length, 0)} exercise lines`
             : 'Each workout needs a heading with a date, like "Upper 10/13 - Gym".'}</small></span></div>
         ${repeats > 0 && html`<div class="li"><span class="t">${repeats} already imported<small>They'll be left out.</small></span></div>`}
@@ -202,17 +202,17 @@ export function ImportScreen({ prefs, template, workouts, exercises, back }) {
 
     ${step === 'review' && html`
       <h1 class="title">Ready to import</h1>
-      <p class="sub">${keepSessions.length} workouts · ${keep.reduce((t, l) => t + l.sets.length, 0)} sets${keepSessions.length ? ` · ${fmtDate(keepSessions[0].date)} – ${fmtDate(keepSessions[keepSessions.length - 1].date)}` : ''}
+      <p class="sub">${plural(keepSessions.length, 'workout')} · ${plural(keep.reduce((t, l) => t + l.sets.length, 0), 'set')}${keepSessions.length ? ` · ${fmtDate(keepSessions[0].date)} – ${fmtDate(keepSessions[keepSessions.length - 1].date)}` : ''}
         ${lines.length - keep.length > 0 ? html`<br />${lines.length - keep.length} lines skipped` : ''}</p>
       <div class="list" style="margin-top:14px">
         ${keepSessions.map(s => html`<details class="li imp-sess" key=${s.key}>
           <summary><span class="t">${fmtDate(s.date)} · ${s.name}<small>${[s.gym, `${keep.filter(l => l.session === s).length} exercises`].filter(Boolean).join(' · ')}</small></span></summary>
           ${keep.filter(l => l.session === s).map(l => html`<p class="imp-line"><b>${choiceLabel(choiceFor(l.g), l.g, exercises)}</b>
-            <span class="num">${l.sets.map(x => setText(x, l.kind)).join(' · ')}</span></p>`)}
+            <span class="num">${setsText(l.sets, l.kind)}</span></p>`)}
         </details>`)}
       </div>
       <p class="hint" style="margin-top:12px">Rough numbers show with a ~. You can undo the import right after.</p>
-      <div class="actions sticky"><button class="btn" disabled=${busy || !keepSessions.length} onClick=${run}>${busy ? 'Importing…' : `Import ${keepSessions.length} workouts`}</button></div>`}
+      <div class="actions sticky"><button class="btn" disabled=${busy || !keepSessions.length} onClick=${run}>${busy ? 'Importing…' : `Import ${plural(keepSessions.length, 'workout')}`}</button></div>`}
   </div>`;
 }
 

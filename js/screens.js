@@ -1,9 +1,9 @@
 // History, Exercises and You tabs, plus the exercise and bodyweight screens.
-import { html, useState, useLive, Sheet, Menu, Keypad, Swipe, toast, fmtDate, fmtW, setText, WD } from './ui.js';
+import { html, useState, useLive, Sheet, Menu, Keypad, Swipe, toast, fmtDate, fmtW, setsText, WD } from './ui.js';
 import { db, save, remove, alive, setPrefs } from './db.js';
 import { setsFor, localDate, weekStartOf, addDays, weekSchedule, previewWorkout, lastPicksFrom } from './model.js';
 import { WorkoutView, ExerciseForm, KINDS, FilterRow } from './workout.js';
-import { MUSCLES, MUSCLE_LABEL, weeklyVolume, flag } from './muscles.js';
+import { MUSCLES, MUSCLE_LABEL, weeklyVolume, flag, muscleText } from './muscles.js';
 import { useLibrary, fromLibrary, matches, EQUIPMENT } from './library.js';
 import { trendFor } from './progress.js';
 import { TrendChart } from './chart.js';
@@ -19,7 +19,7 @@ function WeekVolume({ prefs, template, workouts, exMap }) {
     .map(e => (e.workoutId ? workouts.find(w => w.id === e.workoutId) : previewWorkout(template, ws, e.dayId, picks)))
     .filter(Boolean);
   const vol = weeklyVolume(week, exMap, sets);
-  const rows = MUSCLES.filter(([id, , range]) => range || vol[id]?.planned);
+  const rows = MUSCLES.filter(([, , range]) => range); // muscles with no target are never flagged: not worth a row
   return html`
     <div class="section">This week · sets per muscle</div>
     <div class="vol">
@@ -39,7 +39,7 @@ function WeekVolume({ prefs, template, workouts, exMap }) {
         </div>`;
       })}
     </div>
-    <p class="hint" style="text-align:left;margin:8px 4px 0">Logged sets in white, the rest of this week's plan in grey. Lines mark the target range. Main muscle = 1 set, helping muscle = ½.</p>`;
+    <p class="hint" style="text-align:left;margin:8px 4px 0">White = logged · grey = still planned · lines = target range. Helping muscles count ½.</p>`;
 }
 
 export function History({ prefs, template, workouts, exMap, go }) {
@@ -90,7 +90,6 @@ export function WorkoutScreen({ id, workouts, exMap, exercises, gyms, back }) {
 }
 
 const MUSCLE_FILTERS = MUSCLES.filter(m => m[2] || ['forearms'].includes(m[0])).map(([id, l]) => [id, l]);
-const muscleText = e => [(e.primary || []).map(m => MUSCLE_LABEL[m]).join(', '), (e.secondary || []).length && `also ${(e.secondary || []).map(m => MUSCLE_LABEL[m]).join(', ')}`].filter(Boolean).join(' · ');
 const equipLabel = eq => EQUIPMENT.find(x => x[0] === eq)?.[1] || eq || '';
 
 export function Exercises({ exercises, go }) {
@@ -158,14 +157,15 @@ export function ExerciseScreen({ id, exMap, back }) {
   return html`<div class="screen no-tabs">
     <div class="nav"><button class="link" onClick=${back}>‹ Exercises</button><button class="link strong" onClick=${() => setEditing(true)}>Edit</button></div>
     <h1 class="title">${ex.name}</h1>
-    <p class="sub">${KINDS.find(k => k[0] === ex.kind)?.[1]}${ex.sided ? ' · L then R' : ''}${ex.kind === 'weight' ? ` · ${ex.step || 5} lb jumps` : ''}</p>
+    ${(ex.kind !== 'weight' || ex.sided) && html`<p class="sub">${[ex.kind !== 'weight' && KINDS.find(k => k[0] === ex.kind)?.[1], ex.sided && 'L then R'].filter(Boolean).join(' · ')}</p>`}
     ${muscleText(ex) && html`<p class="sub">${muscleText(ex)}</p>`}
     ${trend.points.length > 1 && html`<div class="section">${TREND_LABEL[trend.unit === 'lb' && ex.kind === 'bodyweight' ? 'plus' : trend.unit]}</div>
       <${TrendChart} points=${trend.points} unit=${trend.unit} />`}
+    ${byDate.length === 1 && html`<p class="hint" style="text-align:left;margin:12px 4px 0">A progress chart shows up after your second workout.</p>`}
     <div class="section">History</div>
     ${!byDate.length ? html`<div class="list"><div class="li"><span class="t mute">Nothing logged yet</span></div></div>`
     : html`<div class="list">${byDate.map(g => html`<div class="li">
-        <span class="t">${fmtDate(g.date)}<small class="num">${g.sets.map(s => (s.side ? s.side + ' ' : '') + setText(s, ex.kind)).join(' · ')}</small></span></div>`)}</div>`}
+        <span class="t">${fmtDate(g.date)}<small class="num">${setsText(g.sets, ex.kind)}</small></span></div>`)}</div>`}
     ${editing && html`<${Sheet} title="Edit exercise" onClose=${() => setEditing(false)}>
       <${ExerciseForm} initial=${ex} onCancel=${() => setEditing(false)} onSave=${async e => { await save('exercises', e); setEditing(false); }} />
       <div class="actions"><button class="btn quiet" onClick=${async () => {
@@ -198,7 +198,7 @@ export function You({ prefs, go }) {
       <button class="li" onClick=${() => go({ type: 'import' })}><span class="t">Import from notes<small>Paste workouts from the Notes app</small></span><span class="chev"></span></button>
     </div>
     <div class="section">Week starts on</div>
-    <div class="wkd" style="grid-template-columns:repeat(7,minmax(0,1fr))">
+    <div class="week-start">
       ${order.map(d => html`<button class=${prefs.weekStart === d ? 'on' : ''} onClick=${() => setPrefs({ weekStart: d })}>${WD[d]}</button>`)}
     </div>
     <p class="hint" style="margin-top:28px">Your data lives only on this phone. Back up to Files or iCloud Drive now and then, and before switching phones.</p>
@@ -227,8 +227,9 @@ export function BodyweightScreen({ back }) {
     <h1 class="title">Bodyweight</h1>
     <button class="bw-today" onClick=${() => setEntry({ date: today, rec: todays })}>
       <span class="mute">Today</span>
-      <span class="big num">${todays ? fmtW(todays.weight) : html`<span class="faint">${latest ? fmtW(latest.weight) : '—'}</span>`}<small>lb</small></span>
-      <span class="mute small">${todays ? 'Tap to change' : 'Tap to log'}</span>
+      ${todays || latest ? html`<span class="big num">${todays ? fmtW(todays.weight) : html`<span class="faint">${fmtW(latest.weight)}</span>`}<small>lb</small></span>`
+        : html`<span class="bw-empty">Log today's weight</span>`}
+      ${(todays || latest) && html`<span class="mute small">${todays ? 'Tap to change' : 'Tap to log'}</span>`}
     </button>
     ${points.length > 1 && html`<div class="section">Trend</div><${TrendChart} points=${points} unit="lb" />`}
     ${list.length > 0 && html`<div class="section">Log</div>

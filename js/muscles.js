@@ -28,6 +28,9 @@ export const MUSCLES = [
   ['neck', 'Neck', null],
 ];
 export const MUSCLE_LABEL = Object.fromEntries(MUSCLES.map(([id, l]) => [id, l]));
+/** "Quads · also Glutes, Adductors": written the same way in every list. */
+export const muscleText = e => [(e.primary || []).map(m => MUSCLE_LABEL[m]).join(', '),
+  (e.secondary || []).length && `also ${e.secondary.map(m => MUSCLE_LABEL[m]).join(', ')}`].filter(Boolean).join(' · ');
 const COUNTS = new Set(['weight', 'bodyweight']);
 
 /** How many set numbers a workout item contributes. Done → only what was logged. */

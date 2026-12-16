@@ -130,8 +130,8 @@ input::placeholder,textarea::placeholder{color:var(--faint)}
 .cue b{color:var(--ink);font-weight:600;font-size:15px}
 .cue.up{background:rgba(48,209,88,.12)}
 .cue.up b{color:var(--go)}
-.cue.reps{background:none;padding:0 0 0 0;margin-top:-4px;flex-direction:row;gap:6px;flex-wrap:wrap}
-.cue.reps b{font-size:14px;color:var(--mute)}
+.cue.reps{display:block;background:none;padding:0;margin-top:-4px}
+.cue.reps b{font-size:14px;color:var(--mute);margin-right:6px}
 
 /* lists */
 .list{background:var(--card);border-radius:14px;overflow:hidden}
@@ -290,8 +290,15 @@ button:active{transition-duration:.05s}
 .file-pick{position:relative;cursor:pointer}
 .file-pick input{position:absolute;inset:0;opacity:0;width:100%}
 .sheet-text{color:var(--mute);font-size:15px;line-height:1.4;margin:12px 4px 0}
-html.sheet-open,html.sheet-open body{overflow:hidden}
 .up-next .li{min-height:56px}
 .up-next .go{font-size:15px;font-weight:600;color:var(--ink);background:var(--raise);border-radius:9px;padding:6px 12px;flex:none}
-.up-next .up-dot{color:var(--go);font-weight:700;font-size:15px;flex:none}
 .card[id]{scroll-margin-top:12px}
+.week-start{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px;padding:2px;border-radius:10px;background:var(--card)}
+.week-start button{height:32px;border-radius:8px;font-size:14px;color:var(--mute)}
+.week-start button.on{background:var(--raise);color:var(--ink);font-weight:600}
+.bw-empty{font-size:20px;font-weight:600;color:var(--ink);padding:22px 0 8px}
+.btn.quiet.per-set{padding:6px 0;color:var(--ink);text-decoration:underline;text-decoration-color:var(--sep);text-underline-offset:3px}
+.up-next.quiet .li{min-height:48px}
+.up-next.quiet .t{color:var(--mute)}
+.up-next.quiet .go{background:none;color:var(--mute);font-weight:500;padding:6px 0}
+.sheet .actions.sticky{bottom:calc(-18px - var(--bot));margin:16px -16px 0;padding:12px 16px calc(12px + var(--bot));background:#161618;box-shadow:0 -10px 16px #161618}

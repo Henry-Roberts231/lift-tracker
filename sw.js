@@ -1,7 +1,7 @@
 // Offline support. Every app file is cached on install; the app is served from
 // the cache and refreshed in the background, so a new version shows up on the
 // next launch. Bump VERSION whenever files change.
-const VERSION = 'v8';
+const VERSION = 'v9';
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'fonts/big-shoulders-800.woff2',

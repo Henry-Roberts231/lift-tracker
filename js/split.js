@@ -45,9 +45,9 @@ export function SplitScreen({ template, prefs, go, back }) {
   const order = dayOrder(prefs.weekStart);
   const days = [...template.days].sort((a, b) => (a.weekday == null ? 9 : order.indexOf(a.weekday)) - (b.weekday == null ? 9 : order.indexOf(b.weekday)));
   return html`<div class="screen no-tabs">
-    <div class="nav"><button class="link" onClick=${back}>‹ Back</button></div>
+    <div class="nav"><button class="link" onClick=${back}>‹ You</button></div>
     <h1 class="title">My split</h1>
-    <p class="sub">Changes here apply to every week. To change one week only, drag or skip days on Today.</p>
+    <p class="sub">Applies to every week. For one week only, change it on Today.</p>
     <div class="section">Days</div>
     <div class="list">
       ${days.map(d => html`<button class="li" key=${d.id} onClick=${() => go({ type: 'day', dayId: d.id })}>
@@ -164,7 +164,7 @@ function SlotSheet({ slot, i, count, exercises, exMap, onChange, onMove, onDelet
           <button onClick=${() => set({ options: [id, ...s.options.filter(x => x !== id)] })}>${exMap[id]?.name}</button>
           ${s.options.length > 1 && html`<button class="del" aria-label="Remove option" onClick=${() => set({ options: s.options.filter(x => x !== id) })}>×</button>`}
         </span>`)}
-        <button class="opt" onClick=${() => setPicking(true)}>+ Or…</button>
+        <button class="opt" onClick=${() => setPicking(true)}>+ Alternative</button>
       </div></div>
     <div class="field"><label>Sets</label><${Stepper} value=${s.targets.length} min=${1} max=${10} onChange=${setCount} /></div>
     <div class="field"><label>Target</label>
@@ -172,7 +172,7 @@ function SlotSheet({ slot, i, count, exercises, exMap, onChange, onMove, onDelet
         html`<button class=${'opt' + (kind === k ? ' on' : '')} onClick=${() => setKind(k)}>${l}</button>`)}</div></div>
     ${kind !== 'max' && html`<div class="field">
       ${(perSet ? s.targets : s.targets.slice(0, 1)).map((t, idx) => html`<div style="margin-bottom:8px">${targetEditor(t, idx)}</div>`)}
-      ${s.targets.length > 1 && html`<button class="btn quiet" style="padding:0" onClick=${() => {
+      ${s.targets.length > 1 && html`<button class="btn quiet per-set" onClick=${() => {
         if (perSet) set({ targets: s.targets.map(() => ({ ...s.targets[0] })) });
         setPerSet(!perSet);
       }}>${perSet ? 'Use one target for every set' : 'Set a different target per set'}</button>`}

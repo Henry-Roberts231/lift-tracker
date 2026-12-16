@@ -91,7 +91,14 @@ export function weekSchedule(template, workouts, weekStart) {
 }
 
 /** Get or create the workout record for a template day in a given week. */
-export async function materialize(template, weekStart, dayId, lastPicks = {}) {
+// One save per day even if two taps race (e.g. a quick double tap on Start).
+const making = new Map();
+export function materialize(template, weekStart, dayId, lastPicks = {}) {
+  const key = `${weekStart}|${dayId}`;
+  if (!making.has(key)) making.set(key, makeWorkout(template, weekStart, dayId, lastPicks).finally(() => making.delete(key)));
+  return making.get(key);
+}
+async function makeWorkout(template, weekStart, dayId, lastPicks) {
   const existing = (await db.workouts.where('[weekStart+dayId]').equals([weekStart, dayId]).toArray()).find(alive);
   if (existing) return existing;
   const day = template.days.find(d => d.id === dayId);
@@ -181,10 +188,12 @@ export function prefill(row, item, logged, last, cue) {
 export function targetText(item) {
   const t = item.targets;
   if (!t.length) return '';
-  const one = x => x.amrap ? 'max' : x.sec != null ? `${x.sec} sec` : x.min === x.max ? `${x.min}` : `${x.min}–${x.max}`;
+  // Written the same way everywhere: "3 sets · 8–12 reps", "2–3 sets · 30 sec", "3 sets · 8, 6, 4–6 reps".
+  const one = x => x.amrap ? 'max' : x.sec != null ? `${x.sec}` : x.min === x.max ? `${x.min}` : `${x.min}–${x.max}`;
+  const unit = t.every(x => x.sec != null) ? 'sec' : 'reps';
   const same = t.every(x => one(x) === one(t[0]));
   const sets = item.minSets && item.minSets < t.length ? `${item.minSets}–${t.length}` : `${t.length}`;
-  return same ? `${sets} × ${one(t[0])}` : t.map(one).join(' / ');
+  return `${sets} ${sets === '1' ? 'set' : 'sets'} · ${same ? one(t[0]) : t.map(one).join(', ')} ${unit}`;
 }
 
 // ── history ──

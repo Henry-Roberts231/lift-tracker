@@ -83,7 +83,7 @@ export function cueFor(item, ex, sessions) {
   return {
     type: 'reps', adjust: w => w,
     title: 'Add reps',
-    why: maxes.length === 1 ? `Get every set to ${maxes[0]}, then go up ${lb(step)}.` : `Hit the top of each set's range, then go up ${lb(step)}.`,
+    why: maxes.length === 1 ? `Get every set to ${maxes[0]}, then go up ${lb(step)}.` : `Get sets to ${[...new Set(last.map(s => s.n))].sort((x, y) => x - y).map(n => rangeFor(item, n).max).join(', ')}, then go up ${lb(step)}.`,
   };
 }
 

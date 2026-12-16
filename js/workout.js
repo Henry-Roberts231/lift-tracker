@@ -1,9 +1,9 @@
 // The workout screen: exercise cards, set rows, and the big-number set editor.
-import { html, useState, useEffect, useLive, Sheet, Keypad, Menu, Reveal, Swipe, toast, fmtW, fmtDate, setText, calm } from './ui.js';
+import { html, useState, useEffect, useRef, useLive, Sheet, Keypad, Menu, Reveal, Swipe, toast, fmtW, fmtDate, setText, setsText, calm } from './ui.js';
 import { db, save, remove, uid, alive } from './db.js';
 import { rowsFor, prefill, targetText, localDate } from './model.js';
 import { sessionsBefore, cueFor } from './progress.js';
-import { MUSCLES, MUSCLE_LABEL } from './muscles.js';
+import { MUSCLES, MUSCLE_LABEL, muscleText } from './muscles.js';
 import { useLibrary, fromLibrary, matches } from './library.js';
 
 const rowKey = r => `${r.itemId}:${r.n}:${r.side || ''}`;
@@ -19,12 +19,7 @@ export function defaultTargets(kind) {
   return [t, { ...t }, { ...t }];
 }
 
-function lastSummary(last, ex) {
-  const s = last.filter(x => !x.side || x.side === 'L');
-  if (!s.length) return '';
-  if (ex.kind === 'weight' && s.every(x => x.weight === s[0].weight)) return `last ${fmtW(s[0].weight)} × ${s.map(x => x.reps ?? '—').join(', ')}`;
-  return 'last ' + s.map(x => setText(x, ex.kind)).join(', ');
-}
+const lastSummary = (last, ex) => (last.length ? `Last ${setsText(last, ex.kind)}` : '');
 
 function rowTarget(t) {
   if (!t) return '';
@@ -38,8 +33,10 @@ function rowTarget(t) {
  * ensure: () => Promise<stored workout>
  */
 export function WorkoutView({ w, ensure, exMap, exercises, gyms }) {
-  const logged = useLive(() => w.id
-    ? db.sets.where('workoutId').equals(w.id).toArray().then(r => r.filter(alive)) : Promise.resolve([]), [w.id], []);
+  const loaded = useLive(() => w.id
+    ? db.sets.where('workoutId').equals(w.id).toArray().then(r => r.filter(alive)) : Promise.resolve([]), [w.id], null);
+  const logged = loaded || [];
+  const done = w.status === 'done';
   const exKey = w.items.map(i => i.exerciseId).join(',');
   const hist = useLive(async () => {
     const out = {};
@@ -54,13 +51,15 @@ export function WorkoutView({ w, ensure, exMap, exercises, gyms }) {
 
   // Exercises open as cards in the order you tap them; the rest wait in a short list.
   // An exercise with logged sets is always a card (e.g. workouts from before this, or imported).
+  // A finished workout shows only what was done, plus anything opened here to add a forgotten lift.
+  const [reopened, setReopened] = useState([]);
   const order = (w.order || []).filter(id => w.items.some(i => i.id === id));
   const hasSets = it => logged.some(s => s.itemId === it.id);
   const shown = [
-    ...order.map(id => w.items.find(i => i.id === id)),
     ...w.items.filter(it => !order.includes(it.id) && hasSets(it)),
-  ].filter(it => w.status !== 'done' || hasSets(it));
-  const waiting = w.items.filter(it => !shown.includes(it));
+    ...order.map(id => w.items.find(i => i.id === id)),
+  ].filter(it => !done || hasSets(it) || reopened.includes(it.id));
+  const waiting = loaded ? w.items.filter(it => !shown.includes(it)) : [];
   const [focus, setFocus] = useState(null); // item to scroll to after it opens
   useEffect(() => {
     if (!focus) return;
@@ -72,7 +71,8 @@ export function WorkoutView({ w, ensure, exMap, exercises, gyms }) {
     setTimeout(() => el.isConnected && el.scrollIntoView({ block: 'start', behavior: calm() ? 'auto' : 'smooth' }), calm() ? 0 : 280);
   });
 
-  const rows = shown.flatMap(it => rowsFor(it, exMap[it.exerciseId], logged).map(r => ({ ...r, itemId: it.id })));
+  const rows = shown.flatMap(it => rowsFor(it, exMap[it.exerciseId], logged).map(r => ({ ...r, itemId: it.id }))
+    .filter(r => !done || !hasSets(it) || logged.some(sameRow(r)))); // finished: no grey sets that weren't done
   // The set that opens by itself: the next one in the exercise you started last.
   const lastStarted = shown[shown.length - 1];
   const firstOpen = w.status === 'done' || !lastStarted ? null : rows.find(r => r.itemId === lastStarted.id && !logged.find(sameRow(r)));
@@ -147,6 +147,7 @@ export function WorkoutView({ w, ensure, exMap, exercises, gyms }) {
   }
 
   async function start(item) {
+    if (done) setReopened(r => [...r, item.id]);
     await updateW(c => ({ ...c, order: [...(c.order || []).filter(id => id !== item.id), item.id] }));
     setPicked(null); // its first set opens, as the first open set on the page
     setFocus(item.id);
@@ -169,6 +170,7 @@ export function WorkoutView({ w, ensure, exMap, exercises, gyms }) {
       c.order = [...(c.order || []), id];
       return c;
     });
+    if (done) setReopened(r => [...r, id]);
     setPicked(null);
     setFocus(id);
   }
@@ -180,10 +182,9 @@ export function WorkoutView({ w, ensure, exMap, exercises, gyms }) {
 
   return html`
     <div class="meta">
-      ${w.date && html`<span class="pill ghost">${fmtDate(w.date)}</span>`}
-      <button class=${'pill' + (w.gym ? '' : ' ghost')} onClick=${() => setSheet({ type: 'gym' })}>${w.gym || 'Add gym'}</button>
+      ${(w.gym || !done) && html`<button class=${'pill' + (w.gym ? '' : ' ghost')} onClick=${() => setSheet({ type: 'gym' })}>${w.gym || 'Add gym'}</button>`}
       <span class="spacer"></span>
-      ${w.status === 'done' && html`<span class="mute small">Done${mins ? ` · ${mins} min` : ''}</span>`}
+      <span class="mute small">${[w.date && fmtDate(w.date), done && `Done${mins ? ` · ${mins} min` : ''}`].filter(Boolean).join(' · ')}</span>
     </div>
 
     ${!w.items.length && html`<div class="empty-state"><h2>No exercises yet</h2><p>Add one to start logging.</p></div>`}
@@ -192,11 +193,12 @@ export function WorkoutView({ w, ensure, exMap, exercises, gyms }) {
       const ex = exMap[item.exerciseId] || { name: 'Unknown exercise', kind: 'weight' };
       const last = lasts[item.exerciseId] || [];
       const itemRows = rows.filter(r => r.itemId === item.id);
-      const sub = [targetText(item), ex.sided && 'L then R', lastSummary(last, ex)].filter(Boolean).join(' · ');
+      const sub = [targetText(item), ex.sided && 'L then R'].filter(Boolean).join(' · ');
+      const lastLine = lastSummary(last, ex);
       const cue = cues[item.id];
       return html`<section class="card" key=${item.id} id=${`item-${item.id}`}>
         <div class="card-head">
-          <button class="name" style="flex:1" onClick=${() => setSheet({ type: 'swap', item })}>${ex.name}<small class="num">${sub}</small></button>
+          <button class="name" style="flex:1" onClick=${() => setSheet({ type: 'swap', item })}>${ex.name}<small class="num">${sub}</small>${lastLine && html`<small class="num">${lastLine}</small>`}</button>
           <button class="more" aria-label="Exercise options" onClick=${() => setSheet({ type: 'item', item })}>•••</button>
         </div>
         ${cue && html`<p class=${'cue ' + cue.type}><b>${cue.title}</b><span>${cue.why}</span></p>`}
@@ -212,17 +214,13 @@ export function WorkoutView({ w, ensure, exMap, exercises, gyms }) {
       </section>`;
     })}
 
-    ${w.status !== 'done' && waiting.length > 0 && html`
-      <div class="section">${shown.length ? 'Still to do' : 'Tap what you start first'}</div>
-      <div class="list up-next">${waiting.map(item => {
+    ${waiting.length > 0 && html`
+      <div class="section">${done ? 'Not done' : shown.length ? 'Still to do' : 'Tap what you start first'}</div>
+      <div class=${'list up-next' + (done ? ' quiet' : '')}>${waiting.map(item => {
         const ex = exMap[item.exerciseId] || { name: 'Unknown exercise', kind: 'weight' };
-        const cue = cues[item.id];
         return html`<button class="li" key=${item.id} onClick=${() => start(item)}>
-          <span class="t">${ex.name}<small class="num">${[targetText(item), lastSummary(lasts[item.exerciseId] || [], ex)].filter(Boolean).join(' · ')}</small></span>
-          ${cue?.type === 'up' && html`<span class="up-dot" title=${cue.title}>↑</span>`}
-          <span class="go">Start</span></button>`;
+          <span class="t">${ex.name}</span><span class="go">${done ? 'Log' : 'Start'}</span></button>`;
       })}</div>`}
-    ${w.status === 'done' && waiting.length > 0 && html`<p class="mute small" style="margin:4px 4px 0">Not done: ${waiting.map(it => exMap[it.exerciseId]?.name).join(', ')}</p>`}
 
     <div class="actions"><button class="btn alt" onClick=${() => setSheet({ type: 'add' })}>+ Add exercise</button></div>
     ${w.status === 'active' && html`<div class="actions"><button class="btn" onClick=${finish}>Finish workout · ${doneSets} sets</button></div>`}
@@ -248,7 +246,7 @@ function rowText(s, ex) {
   const r = s.reps == null ? '—' : `${s.approx ? '~' : ''}${s.reps}`;
   if (k === 'time') return html`<b>${s.sec ?? '—'}</b> <em>sec</em>`;
   if (k === 'reps') return html`<b>${r}</b> <em>reps</em>`;
-  if (k === 'bodyweight') return html`${s.weight ? html`<em>+</em><b>${fmtW(s.weight)}</b>` : html`<b>BW</b>`} × <b>${r}</b>`;
+  if (k === 'bodyweight') return html`${s.weight ? html`<em>+</em><b>${fmtW(s.weight)}</b> <em>lb</em>` : html`<b>BW</b>`} × <b>${r}</b>`;
   return html`<b>${fmtW(s.weight)}</b> <em>lb</em> × <b>${r}</b>`;
 }
 
@@ -280,10 +278,16 @@ function SetEditor({ row, ex, set, pre, lastSet, onLive, onLog, onRemove }) {
   const [v, setV] = useState({ weight: init.weight, reps: init.reps, sec: init.sec, rir: set?.rir ?? null, note: set?.note || '' });
   const [kp, setKp] = useState(null);
   const [noteOpen, setNoteOpen] = useState(!!v.note);
+  // Last time's numbers can arrive after this opens (right after the app starts):
+  // follow them until you change something yourself.
+  const touched = useRef(false);
+  useEffect(() => {
+    if (!set && !touched.current) setV(o => ({ ...o, weight: pre.weight, reps: pre.reps, sec: pre.sec }));
+  }, [pre.weight, pre.reps, pre.sec]);
   useEffect(() => { onLive(v); }, [v]);
   useEffect(() => () => onLive(null), []);
   const step = ex.step || 5;
-  const put = (k, val) => setV(o => ({ ...o, [k]: val }));
+  const put = (k, val) => { touched.current = true; setV(o => ({ ...o, [k]: val })); };
   const fields = ex.kind === 'time' ? [['sec', 'sec', 1, 'Seconds']]
     : ex.kind === 'reps' ? [['reps', 'reps', 1, 'Reps']]
     : [['weight', ex.kind === 'bodyweight' ? '+ lb' : 'lb', step, ex.kind === 'bodyweight' ? 'Added weight' : 'Weight'], ['reps', 'reps', 1, 'Reps']];
@@ -291,7 +295,7 @@ function SetEditor({ row, ex, set, pre, lastSet, onLive, onLog, onRemove }) {
   const label = `Set ${row.n}${row.side ? (row.side === 'L' ? ' · Left' : ' · Right') : ''}`;
 
   return html`<div class="editor">
-    <div class="top num"><span>${rowTarget(row.target)}</span><span>${lastSet && `last ${setText(lastSet, ex.kind)}`}</span></div>
+    <div class="top num"><span>${rowTarget(row.target)}</span><span>${lastSet && `Last ${setText(lastSet, ex.kind)}`}</span></div>
     <div class="nums">
       ${fields.map(([k, unit, st, name]) => html`<div class="numbox" key=${k}>
         <button class=${'big num' + (v[k] == null ? ' empty' : '')} aria-label=${`${name}: ${show(k, v[k])}. Tap to type.`}
@@ -344,7 +348,7 @@ export function FilterRow({ options, value, onChange, all = 'All' }) {
 }
 
 const MUSCLE_FILTERS = MUSCLES.filter(m => m[2]).map(([id, l]) => [id, l]);
-const muscleLine = e => [...(e.primary || []), ...(e.secondary || [])].slice(0, 3).map(m => MUSCLE_LABEL[m]).join(', ');
+const muscleLine = muscleText;
 
 export function ExercisePicker({ title, exercises, first = [], firstLabel, exclude, onPick, onClose }) {
   const lib = useLibrary();
@@ -407,7 +411,7 @@ export function ExerciseForm({ initial, onSave, onCancel }) {
       <${MusclePicker} value=${e.primary || []} other=${e.secondary || []} onChange=${v => put('primary', v)} /></div>
     <div class="field"><label>Also works (count as ½ set)</label>
       <${MusclePicker} value=${e.secondary || []} other=${e.primary || []} onChange=${v => put('secondary', v)} /></div>
-    <div class="actions">
+    <div class="actions sticky">
       <button class="btn alt" onClick=${onCancel}>Cancel</button>
       <button class="btn" disabled=${!e.name?.trim()} onClick=${() => onSave({ ...e, name: e.name.trim() })}>Save</button>
     </div>`;

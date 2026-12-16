@@ -5,7 +5,7 @@
 // both sides have the same record the newer copy wins. Nothing is wiped, so
 // restoring an old backup can't lose newer work.
 
-import { html, useState, Sheet, toast, fmtDate } from './ui.js';
+import { html, useState, Sheet, toast, fmtDate, plural } from './ui.js';
 import { db, setPrefs, alive } from './db.js';
 import { localDate } from './model.js';
 
@@ -80,8 +80,6 @@ export async function saveBackup() {
   await setPrefs({ lastBackupAt: Date.now() });
   return true;
 }
-
-const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 
 export function lastBackupText(t) {
   if (!t) return 'Never backed up';

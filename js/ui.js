@@ -21,6 +21,7 @@ export function useLive(fn, deps = [], init) {
 }
 
 // ── formatting ──
+export const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 export const fmtW = w => (w == null || w === '' ? '—' : String(+(+w).toFixed(2)));
 export function fmtDate(s, opts = { weekday: 'short', month: 'short', day: 'numeric' }) {
   if (!s) return '';
@@ -31,14 +32,29 @@ export const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 export const WD1 = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
 /** One-line summary of a set, by exercise kind. */
-export function setText(s, kind) {
-  if (!s) return '';
-  if (kind === 'time') return `${s.sec ?? '—'} sec`;
-  const r = s.reps == null ? '—' : `${s.approx ? '~' : ''}${s.reps}`;
-  if (kind === 'reps') return `${r} reps`;
-  if (kind === 'bodyweight') return s.weight ? `+${fmtW(s.weight)} × ${r}` : `BW × ${r}`;
-  return `${fmtW(s.weight)} × ${r}`;
+/**
+ * The one way past sets are written everywhere:
+ *   135 lb × 8, 6, 5 · 140 lb × 4      BW × 12, 10      +25 lb × 8      45, 40 sec      12, 10 reps
+ * One-arm sets: L 30 lb × 10, 9  /  R 30 lb × 10, 8
+ */
+export function setsText(sets, kind) {
+  if (!sets?.length) return '';
+  if (sets.some(s => s.side)) {
+    return ['L', 'R', null].map(sd => [sd, sets.filter(s => (s.side || null) === sd)]).filter(([, g]) => g.length)
+      .map(([sd, g]) => (sd ? sd + ' ' : '') + setsText(g.map(s => ({ ...s, side: null })), kind)).join('  /  ');
+  }
+  const rep = s => (s.reps == null ? '—' : `${s.approx ? '~' : ''}${s.reps}`);
+  if (kind === 'time') return `${sets.map(s => s.sec ?? '—').join(', ')} sec`;
+  if (kind === 'reps') return `${sets.map(rep).join(', ')} reps`;
+  const load = s => (kind === 'bodyweight' ? (s.weight ? `+${fmtW(s.weight)} lb` : 'BW') : `${fmtW(s.weight)} lb`);
+  const runs = []; // sets in a row at the same load share it
+  for (const s of sets) {
+    const r = runs[runs.length - 1];
+    if (r && r.load === load(s)) r.reps.push(rep(s)); else runs.push({ load: load(s), reps: [rep(s)] });
+  }
+  return runs.map(r => `${r.load} × ${r.reps.join(', ')}`).join(' · ');
 }
+export const setText = (s, kind) => (s ? setsText([s], kind) : '');
 
 // ── sheet ──
 /**
@@ -56,11 +72,21 @@ function Portal({ children }) {
   return null;
 }
 
-// While any sheet is open, the page behind it doesn't scroll.
-let openSheets = 0;
+// While any sheet is open, the page behind it doesn't scroll. The page is pinned where it
+// is and put back on close (overflow:hidden alone jumps to the top, and older iOS ignores it).
+let openSheets = 0, pinnedY = 0;
 const lockPage = on => {
+  const was = openSheets > 0;
   openSheets = Math.max(0, openSheets + (on ? 1 : -1));
-  document.documentElement.classList.toggle('sheet-open', openSheets > 0);
+  if ((openSheets > 0) === was) return;
+  const b = document.body.style;
+  if (!was) {
+    pinnedY = scrollY;
+    Object.assign(b, { position: 'fixed', top: `-${pinnedY}px`, left: '0', right: '0' });
+  } else {
+    Object.assign(b, { position: '', top: '', left: '', right: '' });
+    scrollTo(0, pinnedY);
+  }
 };
 
 /** Bottom sheet. Closes on backdrop tap, Escape, or a swipe down on the handle/title. */

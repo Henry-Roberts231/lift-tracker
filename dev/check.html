@@ -203,6 +203,20 @@ Squat - 225 x 5 x3`;
   eq([NP.nameKey('Rdls'), NP.nameKey('RDL'), NP.nameKey('Romanian deadlift')], ['deadlift romanian', 'deadlift romanian', 'deadlift romanian'], 'name spellings match');
   eq([NP.nameKey('Single arm tricep press down'), NP.nameKey('Single-arm pressdown')], ['pressdown single', 'pressdown single'], 'single-arm pressdown spellings match');
   eq(NP.nameKey('Calf raises') === NP.nameKey('Seated calf raise'), false, 'calf raises is not assumed to be seated');
+  // ── one text format ──
+  const U = await import('../js/ui.js');
+  const st = (a, k) => U.setsText(a, k);
+  eq([st([{ weight: 135, reps: 8 }, { weight: 135, reps: 6 }, { weight: 140, reps: 5 }], 'weight'),
+      st([{ weight: 0, reps: 12 }, { weight: 25, reps: 8, approx: true }], 'bodyweight'),
+      st([{ sec: 45 }, { sec: 40 }], 'time'),
+      st([{ weight: 25, reps: 12, side: 'L' }, { weight: 25, reps: 12, side: 'R' }, { weight: 25, reps: 10, side: 'L' }], 'weight')],
+    ['135 lb × 8, 6 · 140 lb × 5', 'BW × 12 · +25 lb × ~8', '45, 40 sec', 'L 25 lb × 12, 10  /  R 25 lb × 12'], 'sets are written one way everywhere');
+  const tgt = (targets, minSets) => m.targetText({ targets, minSets });
+  eq([tgt([{ min: 8, max: 12 }, { min: 8, max: 12 }, { min: 8, max: 12 }], 2), tgt([{ min: 8, max: 8 }, { min: 6, max: 6 }, { min: 4, max: 6 }]), tgt([{ sec: 30 }])],
+    ['2–3 sets · 8–12 reps', '3 sets · 8, 6, 4–6 reps', '1 set · 30 sec'], 'targets are written one way everywhere');
+  const ws9 = m.addDays(ws, 63);
+  const [a1, a2] = await Promise.all([m.materialize(template, ws9, upper.id), m.materialize(template, ws9, upper.id)]);
+  eq([a1.id === a2.id, (await db.workouts.where('[weekStart+dayId]').equals([ws9, upper.id]).count())], [true, 1], 'a double tap makes one workout, not two');
   // ── backup & restore ──
   const B = await import('../js/backup.js');
   const snap = await B.exportData();
