@@ -9,6 +9,10 @@
 }
 *{box-sizing:border-box;margin:0;padding:0;min-width:0;-webkit-tap-highlight-color:transparent}
 html,body{background:var(--bg);color:var(--ink);height:100%}
+/* iPhone home-screen apps measure a page that doesn't scroll as shorter by the status bar,
+   so the tab bar floated above the bottom on short pages (the You tab). Keep every page a
+   status bar taller than the screen. */
+html{min-height:calc(100% + env(safe-area-inset-top,0px))}
 body{font:17px/1.35 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;letter-spacing:-.01em;
   -webkit-font-smoothing:antialiased;overscroll-behavior-y:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;touch-action:manipulation}
