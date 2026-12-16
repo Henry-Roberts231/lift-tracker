@@ -1,5 +1,5 @@
 // The workout screen: exercise cards, set rows, and the big-number set editor.
-import { html, useState, useEffect, useLive, Sheet, Keypad, Menu, Reveal, Swipe, toast, fmtW, fmtDate, setText } from './ui.js';
+import { html, useState, useEffect, useLive, Sheet, Keypad, Menu, Reveal, Swipe, toast, fmtW, fmtDate, setText, calm } from './ui.js';
 import { db, save, remove, uid, alive } from './db.js';
 import { rowsFor, prefill, targetText, localDate } from './model.js';
 import { sessionsBefore, cueFor } from './progress.js';
@@ -52,8 +52,30 @@ export function WorkoutView({ w, ensure, exMap, exercises, gyms }) {
   const [picked, setPicked] = useState(null);
   const [sheet, setSheet] = useState(null);
 
-  const rows = w.items.flatMap(it => rowsFor(it, exMap[it.exerciseId], logged).map(r => ({ ...r, itemId: it.id })));
-  const firstOpen = w.status === 'done' ? null : rows.find(r => !logged.find(sameRow(r)));
+  // Exercises open as cards in the order you tap them; the rest wait in a short list.
+  // An exercise with logged sets is always a card (e.g. workouts from before this, or imported).
+  const order = (w.order || []).filter(id => w.items.some(i => i.id === id));
+  const hasSets = it => logged.some(s => s.itemId === it.id);
+  const shown = [
+    ...order.map(id => w.items.find(i => i.id === id)),
+    ...w.items.filter(it => !order.includes(it.id) && hasSets(it)),
+  ].filter(it => w.status !== 'done' || hasSets(it));
+  const waiting = w.items.filter(it => !shown.includes(it));
+  const [focus, setFocus] = useState(null); // item to scroll to after it opens
+  useEffect(() => {
+    if (!focus) return;
+    const el = document.getElementById(`item-${focus}`);
+    if (!el) return;
+    setFocus(null);
+    // Wait for the set that was open above to fold shut, or the page moves under the scroll.
+    // (No cleanup: clearing focus re-renders, which would cancel it.)
+    setTimeout(() => el.isConnected && el.scrollIntoView({ block: 'start', behavior: calm() ? 'auto' : 'smooth' }), calm() ? 0 : 280);
+  });
+
+  const rows = shown.flatMap(it => rowsFor(it, exMap[it.exerciseId], logged).map(r => ({ ...r, itemId: it.id })));
+  // The set that opens by itself: the next one in the exercise you started last.
+  const lastStarted = shown[shown.length - 1];
+  const firstOpen = w.status === 'done' || !lastStarted ? null : rows.find(r => r.itemId === lastStarted.id && !logged.find(sameRow(r)));
   const activeKey = picked || (firstOpen && rowKey(firstOpen));
 
   const current = async () => (w.id ? db.workouts.get(w.id) : ensure());
@@ -124,6 +146,13 @@ export function WorkoutView({ w, ensure, exMap, exercises, gyms }) {
     });
   }
 
+  async function start(item) {
+    await updateW(c => ({ ...c, order: [...(c.order || []).filter(id => id !== item.id), item.id] }));
+    setPicked(null); // its first set opens, as the first open set on the page
+    setFocus(item.id);
+  }
+  const unstart = item => updateW(c => ({ ...c, order: (c.order || []).filter(id => id !== item.id) }));
+
   async function swap(item, exId) {
     await updateW(c => { c.items.find(i => i.id === item.id).exerciseId = exId; return c; });
     for (const s of logged.filter(s => s.itemId === item.id)) await save('sets', { ...s, exerciseId: exId });
@@ -131,13 +160,17 @@ export function WorkoutView({ w, ensure, exMap, exercises, gyms }) {
 
   async function addItem(exId) {
     const ex = await db.exercises.get(exId); // may have just been added from the library
+    const id = uid();
     await updateW(c => {
       c.items.push({
-        id: uid(), slotId: null, exerciseId: exId, options: [exId],
+        id, slotId: null, exerciseId: exId, options: [exId],
         targets: defaultTargets(ex?.kind), minSets: 3, rir: null, note: '',
       });
+      c.order = [...(c.order || []), id];
       return c;
     });
+    setPicked(null);
+    setFocus(id);
   }
 
   const finish = () => updateW(c => ({ ...c, status: 'done', finishedAt: Date.now() }));
@@ -155,13 +188,13 @@ export function WorkoutView({ w, ensure, exMap, exercises, gyms }) {
 
     ${!w.items.length && html`<div class="empty-state"><h2>No exercises yet</h2><p>Add one to start logging.</p></div>`}
 
-    ${w.items.map(item => {
+    ${shown.map(item => {
       const ex = exMap[item.exerciseId] || { name: 'Unknown exercise', kind: 'weight' };
       const last = lasts[item.exerciseId] || [];
       const itemRows = rows.filter(r => r.itemId === item.id);
       const sub = [targetText(item), ex.sided && 'L then R', lastSummary(last, ex)].filter(Boolean).join(' · ');
       const cue = cues[item.id];
-      return html`<section class="card" key=${item.id}>
+      return html`<section class="card" key=${item.id} id=${`item-${item.id}`}>
         <div class="card-head">
           <button class="name" style="flex:1" onClick=${() => setSheet({ type: 'swap', item })}>${ex.name}<small class="num">${sub}</small></button>
           <button class="more" aria-label="Exercise options" onClick=${() => setSheet({ type: 'item', item })}>•••</button>
@@ -179,6 +212,18 @@ export function WorkoutView({ w, ensure, exMap, exercises, gyms }) {
       </section>`;
     })}
 
+    ${w.status !== 'done' && waiting.length > 0 && html`
+      <div class="section">${shown.length ? 'Still to do' : 'Tap what you start first'}</div>
+      <div class="list up-next">${waiting.map(item => {
+        const ex = exMap[item.exerciseId] || { name: 'Unknown exercise', kind: 'weight' };
+        const cue = cues[item.id];
+        return html`<button class="li" key=${item.id} onClick=${() => start(item)}>
+          <span class="t">${ex.name}<small class="num">${[targetText(item), lastSummary(lasts[item.exerciseId] || [], ex)].filter(Boolean).join(' · ')}</small></span>
+          ${cue?.type === 'up' && html`<span class="up-dot" title=${cue.title}>↑</span>`}
+          <span class="go">Start</span></button>`;
+      })}</div>`}
+    ${w.status === 'done' && waiting.length > 0 && html`<p class="mute small" style="margin:4px 4px 0">Not done: ${waiting.map(it => exMap[it.exerciseId]?.name).join(', ')}</p>`}
+
     <div class="actions"><button class="btn alt" onClick=${() => setSheet({ type: 'add' })}>+ Add exercise</button></div>
     ${w.status === 'active' && html`<div class="actions"><button class="btn" onClick=${finish}>Finish workout · ${doneSets} sets</button></div>`}
 
@@ -191,6 +236,7 @@ export function WorkoutView({ w, ensure, exMap, exercises, gyms }) {
       onClose=${() => setSheet(null)} onPick=${id => { setSheet(null); addItem(id); }} />`}
     ${sheet?.type === 'item' && html`<${Menu} title=${exMap[sheet.item.exerciseId]?.name} onClose=${() => setSheet(null)} items=${[
       { label: 'Swap exercise', hint: 'For this workout only', onClick: () => setSheet({ type: 'swap', item: sheet.item }) },
+      ...(hasSets(sheet.item) ? [] : [{ label: 'Not yet', hint: 'Back to the list', onClick: () => unstart(sheet.item) }]),
       { label: 'Add a set', onClick: () => addSet(sheet.item) },
       { label: 'Remove from this workout', hint: 'Your split stays the same', onClick: () => removeItem(sheet.item) },
     ]} />`}

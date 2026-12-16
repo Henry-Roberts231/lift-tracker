@@ -41,8 +41,34 @@ export function setText(s, kind) {
 }
 
 // ── sheet ──
+/**
+ * Draws its children at the top level of the page. Sheets are opened from deep inside
+ * rows and cards; drawn there, the tab bar and later rows could cover them.
+ */
+function Portal({ children }) {
+  const host = useRef(null);
+  if (!host.current) host.current = document.createElement('div');
+  useLayoutEffect(() => {
+    document.body.append(host.current);
+    return () => { render(null, host.current); host.current.remove(); };
+  }, []);
+  useLayoutEffect(() => { render(children, host.current); });
+  return null;
+}
+
+// While any sheet is open, the page behind it doesn't scroll.
+let openSheets = 0;
+const lockPage = on => {
+  openSheets = Math.max(0, openSheets + (on ? 1 : -1));
+  document.documentElement.classList.toggle('sheet-open', openSheets > 0);
+};
+
 /** Bottom sheet. Closes on backdrop tap, Escape, or a swipe down on the handle/title. */
-export function Sheet({ onClose, title, children }) {
+export function Sheet(props) {
+  return html`<${Portal}><${SheetBody} ...${props} /></${Portal}>`;
+}
+
+function SheetBody({ onClose, title, children }) {
   const sheet = useRef(), shade = useRef(), gone = useRef(false), timer = useRef();
   // Slide out, then tell the parent. Buttons inside that call onClose directly still close at once.
   const dismiss = () => {
@@ -67,7 +93,8 @@ export function Sheet({ onClose, title, children }) {
   useEffect(() => {
     const k = e => e.key === 'Escape' && dismiss();
     addEventListener('keydown', k);
-    return () => { removeEventListener('keydown', k); clearTimeout(timer.current); };
+    lockPage(true);
+    return () => { removeEventListener('keydown', k); clearTimeout(timer.current); lockPage(false); };
   }, []);
 
   function grab(e) {

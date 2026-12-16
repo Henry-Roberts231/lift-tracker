@@ -146,8 +146,8 @@ input::placeholder,textarea::placeholder{color:var(--faint)}
 .empty-state h2{color:var(--ink);font-size:22px;margin-bottom:6px}
 
 /* sheets */
-.backdrop{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:40;animation:fade .18s ease-out}
-.sheet{position:fixed;left:0;right:0;bottom:0;z-index:41;background:#161618;border-radius:22px 22px 0 0;max-height:88vh;overflow-y:auto;
+.backdrop{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:40;animation:fade .18s ease-out;touch-action:none}
+.sheet{position:fixed;left:0;right:0;bottom:0;z-index:41;background:#161618;border-radius:22px 22px 0 0;max-height:88vh;max-height:88dvh;overflow-y:auto;overscroll-behavior:contain;
   padding:8px 16px calc(var(--bot) + 18px);animation:up .24s cubic-bezier(.2,.8,.2,1)}
 .sheet-head{margin:-8px -16px 0;padding:8px 16px 0;touch-action:none;cursor:grab}
 .sheet .grab{width:38px;height:5px;border-radius:3px;background:var(--key);margin:0 auto 10px}
@@ -290,3 +290,8 @@ button:active{transition-duration:.05s}
 .file-pick{position:relative;cursor:pointer}
 .file-pick input{position:absolute;inset:0;opacity:0;width:100%}
 .sheet-text{color:var(--mute);font-size:15px;line-height:1.4;margin:12px 4px 0}
+html.sheet-open,html.sheet-open body{overflow:hidden}
+.up-next .li{min-height:56px}
+.up-next .go{font-size:15px;font-weight:600;color:var(--ink);background:var(--raise);border-radius:9px;padding:6px 12px;flex:none}
+.up-next .up-dot{color:var(--go);font-weight:700;font-size:15px;flex:none}
+.card[id]{scroll-margin-top:12px}
