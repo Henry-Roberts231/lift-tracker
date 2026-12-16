@@ -1,7 +1,8 @@
 // Offline support. Every app file is cached on install; the app is served from
 // the cache and refreshed in the background, so a new version shows up on the
-// next launch. Bump VERSION whenever files change.
-const VERSION = 'v10';
+// next launch. Bump VERSION whenever files change. Files are always fetched
+// past the browser's HTTP cache, so a new version never stores an old copy.
+const VERSION = 'v11';
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'fonts/big-shoulders-800.woff2',
@@ -13,7 +14,7 @@ const FILES = [
 ];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', e => {
@@ -26,7 +27,7 @@ self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
   e.respondWith(caches.open(VERSION).then(async cache => {
     const hit = await cache.match(e.request, { ignoreSearch: true });
-    const fresh = fetch(e.request).then(res => {
+    const fresh = fetch(e.request.url, { cache: 'no-cache' }).then(res => {
       if (res.ok) cache.put(e.request, res.clone());
       return res;
     }).catch(() => hit);
