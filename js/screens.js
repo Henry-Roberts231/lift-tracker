@@ -4,7 +4,7 @@ import { db, save, remove, alive, setPrefs } from './db.js';
 import { setsFor, localDate, weekStartOf, addDays, weekSchedule, previewWorkout, lastPicksFrom } from './model.js';
 import { WorkoutView, ExerciseForm, KINDS, FilterRow } from './workout.js';
 import { MUSCLES, MUSCLE_LABEL, weeklyVolume, flag, muscleText } from './muscles.js';
-import { useLibrary, fromLibrary, matches, EQUIPMENT } from './library.js';
+import { useLibrary, fromLibrary, findExercises, normName, EQUIPMENT } from './library.js';
 import { trendFor } from './progress.js';
 import { TrendChart } from './chart.js';
 import { BackupButton, RestoreButton } from './backup.js';
@@ -99,11 +99,11 @@ export function Exercises({ exercises, go }) {
   const [equip, setEquip] = useState(null);
   const [adding, setAdding] = useState(false);
   const [peek, setPeek] = useState(null);
-  const ql = q.trim().toLowerCase();
-  const list = exercises.filter(e => matches(e, ql, muscle, equip)).sort((a, b) => a.name.localeCompare(b.name));
-  const have = new Set(exercises.flatMap(e => [e.libraryId, e.name.toLowerCase()]));
+  const ql = q.trim();
+  const list = findExercises(exercises, ql, muscle, equip);
+  const have = new Set(exercises.flatMap(e => [e.libraryId, normName(e.name)]));
   const browsing = ql || muscle || equip;
-  const libList = browsing ? lib.filter(e => !have.has(e.id) && !have.has(e.name.toLowerCase()) && matches(e, ql, muscle, equip)) : [];
+  const libList = browsing ? findExercises(lib.filter(e => !have.has(e.id) && !have.has(normName(e.name))), ql, muscle, equip) : [];
   return html`<div class="screen">
     <div class="nav"><span></span><button class="link strong" onClick=${() => setAdding(true)}>New</button></div>
     <h1 class="title">Exercises</h1>

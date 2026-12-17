@@ -2,7 +2,7 @@
 // the cache and refreshed in the background, so a new version shows up on the
 // next launch. Bump VERSION whenever files change. Files are always fetched
 // past the browser's HTTP cache, so a new version never stores an old copy.
-const VERSION = 'v11';
+const VERSION = 'v12';
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'fonts/big-shoulders-800.woff2',

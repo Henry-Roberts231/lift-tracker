@@ -4,7 +4,7 @@ import { db, save, remove, uid, alive } from './db.js';
 import { rowsFor, prefill, targetText, localDate } from './model.js';
 import { sessionsBefore, cueFor } from './progress.js';
 import { MUSCLES, MUSCLE_LABEL, muscleText } from './muscles.js';
-import { useLibrary, fromLibrary, matches } from './library.js';
+import { useLibrary, fromLibrary, findExercises, normName } from './library.js';
 
 const rowKey = r => `${r.itemId}:${r.n}:${r.side || ''}`;
 const sameRow = r => s => s.itemId === r.itemId && s.n === r.n && (s.side || null) === (r.side || null);
@@ -355,13 +355,14 @@ export function ExercisePicker({ title, exercises, first = [], firstLabel, exclu
   const [q, setQ] = useState('');
   const [muscle, setMuscle] = useState(null);
   const [creating, setCreating] = useState(false);
-  const ql = q.trim().toLowerCase();
+  const ql = q.trim();
+  const searching = ql || muscle;
   const top = first.map(id => exercises.find(e => e.id === id)).filter(Boolean);
-  const mine = exercises.filter(e => e.id !== exclude && !first.includes(e.id) && matches(e, ql, muscle))
-    .sort((a, b) => a.name.localeCompare(b.name));
-  const have = new Set(exercises.flatMap(e => [e.libraryId, e.name.toLowerCase()]));
-  const libHits = ql || muscle ? lib.filter(e => !have.has(e.id) && !have.has(e.name.toLowerCase()) && matches(e, ql, muscle)).slice(0, 40) : [];
-  const exact = exercises.some(e => e.name.toLowerCase() === ql);
+  // The suggestions at the top are only listed apart while not searching; a search covers them too.
+  const mine = findExercises(exercises.filter(e => e.id !== exclude && (searching || !first.includes(e.id))), ql, muscle);
+  const have = new Set(exercises.flatMap(e => [e.libraryId, normName(e.name)]));
+  const libHits = searching ? findExercises(lib.filter(e => !have.has(e.id) && !have.has(normName(e.name))), ql, muscle).slice(0, 40) : [];
+  const exact = exercises.some(e => normName(e.name) === normName(ql));
   if (creating) {
     return html`<${Sheet} title="New exercise" onClose=${onClose}>
       <${ExerciseForm} initial=${{ name: q.trim(), primary: muscle ? [muscle] : [] }} onCancel=${() => setCreating(false)}
@@ -372,7 +373,7 @@ export function ExercisePicker({ title, exercises, first = [], firstLabel, exclu
   return html`<${Sheet} title=${title} onClose=${onClose}>
     <input placeholder="Search exercises" value=${q} onInput=${e => setQ(e.target.value)} />
     <${FilterRow} options=${MUSCLE_FILTERS} value=${muscle} onChange=${setMuscle} all="All muscles" />
-    ${!ql && !muscle && top.length > 0 && html`<div class="section">${firstLabel}</div>
+    ${!searching && top.length > 0 && html`<div class="section">${firstLabel}</div>
       <div class="list">${top.map(e => item(e, () => onPick(e.id)))}</div>`}
     <div class="section">Your exercises</div>
     <div class="list">
@@ -383,7 +384,7 @@ export function ExercisePicker({ title, exercises, first = [], firstLabel, exclu
       <div class="list">${libHits.map(e => item(e, async () => onPick((await fromLibrary(e)).id)))}</div>`}
     ${ql && !exact && html`<div class="list" style="margin-top:12px"><button class="li" onClick=${() => setCreating(true)}>
       <span class="t">Create “${q.trim()}”<small>New exercise</small></span></button></div>`}
-    ${!ql && !muscle && html`<p class="hint" style="margin-top:14px">Search or pick a muscle to browse ${lib.length || 'the'} library exercises.</p>`}
+    ${!searching && html`<p class="hint" style="margin-top:14px">Search or pick a muscle to browse ${lib.length || 'the'} library exercises.</p>`}
   </${Sheet}>`;
 }
 

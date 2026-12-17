@@ -240,6 +240,17 @@ Squat - 225 x 5 x3`;
     ["This file isn't a backup", "This file isn't a Lift backup", 'This backup is from a newer version of the app'], 'non-backups and newer backups are refused with a plain reason');
   const sm = B.summarize(snap);
   eq(typeof sm.workouts === 'number' && sm.sets === snap.tables.sets.filter(x => !x.deleted).length, true, 'summary counts live sets only');
+  {
+    // ---- search
+    const S = await import('../js/library.js');
+    const lib = await S.loadLibrary();
+    const top = q => S.findExercises(lib, q)[0]?.name;
+    eq([top('Ez bar curl'), top('ez-bar curl'), top('EZ BAR CURL')], ['EZ-Bar Curl', 'EZ-Bar Curl', 'EZ-Bar Curl'], 'case, dashes and spaces don\'t matter in search');
+    eq([top('skullcrushr'), top('romanain deadlift'), top('lat pulldwon')], ['EZ-Bar Skullcrusher', 'Romanian Deadlift', 'Close-Grip Front Lat Pulldown'], 'a close misspelling still finds the exercise');
+    eq(S.findExercises(lib, 'pullup').some(e => /pulley|pullover|^rack pulls/i.test(e.name)), false, '"pullup" finds pull-ups, not pulleys or pullovers');
+    eq([S.findExercises(lib, 'xyzzy').length, S.searchScore('Barbell Curl', 'curl') < S.searchScore('Barbell Curl', 'crul')], [0, true], 'nonsense finds nothing; exact words rank above typos');
+    eq(S.findExercises([{ name: 'Bench' }, { name: 'Barbell bench' }, { name: 'Bench press' }], 'bench').map(e => e.name), ['Bench', 'Bench press', 'Barbell bench'], 'closest match is listed first');
+  }
 } catch (e) {
   log(false, 'threw: ' + e.stack);
 }
